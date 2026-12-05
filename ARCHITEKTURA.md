@@ -1,0 +1,204 @@
+# Architektura kodu — Wyspa Energetyczna
+
+Opis stanu kodu na 5.12.2026 (szkielet v0.1). Dla ludzi i dla agentów AI, którzy pracują nad osobnymi częściami. Dlaczego projekt istnieje i co ustaliliśmy, opisuje [PROJEKT.md](PROJEKT.md). Ten plik mówi, **jak kod jest zbudowany i jak go zmieniać, żeby niczego nie zepsuć**.
+
+## 1. Mapa w jednym zdaniu
+
+Operator pisze w JetBrains IDE (Air). IDE rozmawia z `agent.py` przez ACP po stdio. `agent.py` pyta lokalny model (Ollama). Model wybiera narzędzia z `tools.py`, a te czytają `grid_config.yaml`, `telemetry.db` i `PROCEDURY_SIECIOWE.md` i liczą wszystko deterministycznie. Zmiany w `grid_config.yaml` przechodzą wyłącznie przez diff i zgodę operatora.
+
+```
+JetBrains IDE (Air)
+      │  ACP: JSON-RPC po stdin/stdout
+      ▼
+agent.py ──────────────► Ollama (qwen3:14b, localhost:11434)
+  │  wywołuje narzędzia
+  ▼
+tools.py ──► forecast.py   (mnożnik obciążenia wg godziny doby)
+  │     └──► montecarlo.py (szansa dotrwania do dostawy)
+  │
+  ├── czyta/zapisuje: grid_config.yaml      (rejestr obwodów, agregaty)
+  ├── czyta/zapisuje: telemetry.db          (scenariusz: paliwo, pacjenci, czas)
+  ├── czyta:          PROCEDURY_SIECIOWE.md (paragrafy §)
+  └── dopisuje:       blackbox.jsonl, backups/
+
+simulator.py ──► telemetry.db   (upływ czasu, zużycie paliwa, zdarzenia)
+dashboard.py ──► tools.py + telemetry.db (suwaki „co jeśli”, bez LLM)
+```
+
+## 2. Pliki
+
+| Plik | Rola | Kto go importuje |
+|---|---|---|
+| `agent.py` | Serwer ACP, pętla model ↔ narzędzia, diff i prośba o zgodę | uruchamiany przez IDE |
+| `tools.py` | Wszystkie obliczenia i dostęp do danych | `agent.py`, `simulator.py`, `dashboard.py`, `test_smoke.py` |
+| `forecast.py` | Profil dobowy obciążenia (mnożnik 0–23 h) | `tools.py` |
+| `montecarlo.py` | Losowania: czas dostawy × spalanie | `tools.py` |
+| `simulator.py` | CLI scenariuszy i pętla czasu | uruchamiany ręcznie |
+| `dashboard.py` | Panel Streamlit z suwakami | `streamlit run` |
+| `grid_config.yaml` | Dane szpitala: agregaty, paliwo, piętra, obwody | `tools.py` |
+| `PROCEDURY_SIECIOWE.md` | Procedury z numerami §1.1… | `tools.search_procedures` |
+| `test_smoke.py` | Test bez Ollamy i bez IDE | uruchamiany ręcznie |
+| `acp.json.example` | Wzór `~/.jetbrains/acp.json` | człowiek |
+| `requirements.txt` | Zależności Pythona | `uv pip install -r` |
+| `docs/research/` | Raporty ze źródłami do slajdów i README | ludzie |
+
+Pliki generowane (w `.gitignore`): `telemetry.db`, `blackbox.jsonl`, `backups/`, `.venv/`.
+
+## 3. Dane
+
+### 3.1 `grid_config.yaml`
+
+Struktura:
+
+```yaml
+szpital:
+  bezpieczne_obciazenie_agregatu_pct: 80   # limit używany w calc_balance
+  minimalne_obciazenie_agregatu_pct: 30    # propose_shedding nie schodzi niżej
+agregaty:                                  # lista; obciążenie dzielone RÓWNO między sprawne
+  - {id: A, moc_kw: 400, sprawny: true, spalanie_l_h: {25: 34, 50: 58, 75: 82, 100: 108}}
+paliwo: {zbiornik_l: 4000}
+obciazenie_na_pacjenta_kw: {OIOM: 1.2, SOR: 0.4, blok_operacyjny_sala: 8.0}
+pietra:
+  - pietro: 0
+    rozdzielnia: RG-0
+    obwody:
+      - {id: P0-PRALNIA, nazwa: "...", oddzial: pralnia, kw: 35, priorytet: 3, waga: 1,
+         decyzja_lekarza: false, wylacznik: Q0.4, stan: ON}
+```
+
+Pola obwodu:
+
+| Pole | Znaczenie |
+|---|---|
+| `id` | Unikalny, format `P<piętro>-<NAZWA>`. Model używa go w argumentach narzędzi |
+| `kw` | Stały pobór mocy obwodu |
+| `priorytet` | 1 = nie odcinać, 2 = tylko po decyzji lekarza, 3 = odcinać najpierw |
+| `waga` | Kolejność wewnątrz poziomu: niższa = odcinany wcześniej, przywracany później |
+| `decyzja_lekarza` | `true` → agent nie odcina sam, tylko pyta lekarza |
+| `wylacznik` | Oznaczenie w rozdzielni, trafia do checklisty |
+| `stan` | `ON` / `OFF`. **Jedyne pole, które agent zmienia** |
+
+Stan bazowy: 18 obwodów, 523 kW, 2 agregaty po 400 kW.
+
+**Trzy pułapki:**
+1. YAML czyta `ON`/`OFF` jako `True`/`False`. `tools.all_circuits()` normalizuje to do tekstu. Nie czytaj `c["stan"]` z surowego YAML-a, zawsze używaj `all_circuits()`.
+2. `tools.build_state_change()` zmienia `stan` wyrażeniem regularnym na tekście pliku, żeby diff był czysty (jedna linia na obwód). **Każdy obwód musi zostać w jednej linii w formacie `{id: X, ..., stan: ON}`**, a `stan` musi być ostatnim polem. Inaczej zapis zgłosi błąd „Nie znaleziono obwodu”.
+3. Wartości spalania i moce są orientacyjne. Prawdziwe dane z karty katalogowej wpisujemy tutaj, a źródło podajemy w README.
+
+### 3.2 `telemetry.db` (SQLite)
+
+| Tabela | Kolumny | Zawartość |
+|---|---|---|
+| `scenario` | `key TEXT PK, value REAL` | Bieżący stan świata (patrz niżej) |
+| `telemetry` | `ts REAL, data TEXT` | Historia: JSON z `get_status()` co tick symulatora |
+
+Klucze `scenario` (domyślne w `tools.DEFAULT_SCENARIO`):
+
+| Klucz | Domyślnie | Znaczenie |
+|---|---|---|
+| `godzina_blackoutu` | 9.0 | Ile godzin trwa blackout |
+| `godzina_doby` | 22.0 | Zegar, używany przez prognozę obciążenia |
+| `paliwo_l` | 1300 | Paliwo w zbiorniku (czujnik / ręczny wpis) |
+| `pacjenci_OIOM`, `pacjenci_SOR`, `sale_blok` | 0 | Dodatkowe obciążenie ponad bazowe |
+| `agregat_B_sprawny` | 1 | 0 = agregat B nie pracuje |
+| `dostawa_min_h`, `dostawa_max_h` | 12, 16 | Przedział dostawy paliwa od dyżurnego |
+
+Odczyt: `tools.read_scenario()`, zapis: `tools.write_scenario(klucz=wartość)`. Wartości są typu float.
+
+### 3.3 `PROCEDURY_SIECIOWE.md`
+
+Paragrafy muszą mieć format `§<rozdział>.<punkt>. Treść` na początku linii, np. `§3.1. Docelowe obciążenie…`. Tylko takie linie widzi `search_procedures`. Nowa procedura = nowa linia w tym formacie.
+
+### 3.4 `blackbox.jsonl`
+
+Jedna linia JSON na zdarzenie, tylko dopisywanie. Pola: `czas`, `zdarzenie` i dane zdarzenia. Typy zdarzeń: `wiadomosc_operatora`, `narzedzie`, `odpowiedz_agenta`, `zmiana_stanu_rozdzielni`, `odrzucono_zmiane`, `zdarzenie_symulatora`. Zapis tylko przez `tools.log_blackbox()`.
+
+## 4. `tools.py` — API narzędzi
+
+Każde narzędzie zwraca `dict` z polem `zrodlo`, żeby model mógł zacytować źródło liczby. Narzędzia nie wołają modelu i nie piszą na stdout.
+
+| Funkcja | Wejście | Zwraca (najważniejsze pola) |
+|---|---|---|
+| `get_status()` | — | `paliwo_l`, `obciazenie_calkowite_kw`, `agregaty[]` (kW, %, l/h), `czas_do_konca_paliwa_h`, `dostawa_paliwa_h`, `pietra{}` |
+| `calc_balance(off_circuits)` | lista ID do odcięcia (wariant) | `obciazenie_kw`, `limit_bezpieczny_kw`, `nadwyzka_ponad_limit_kw`, `czas_do_konca_paliwa_h`, `dotrwamy_do_dostawy_min/max` |
+| `propose_shedding(target_runtime_h)` | cel w h (domyślnie `dostawa_max_h`) | `odciac_bez_zgody_lekarza[]`, `wymaga_decyzji_lekarza[]` z pytaniem, `checklista_rozdzielnia[]`, `bilans_po_planie`, `cel_osiagniety`, `uwaga` |
+| `propose_restore(fuel_added_l)` | litry z dostawy | `mozna_zalaczyc[]`, `checklista_rozdzielnia[]`, `czas_do_konca_paliwa_po_h` |
+| `risk_until_delivery(off_circuits)` | wariant | `szansa_dotrwania_pct`, `czas_pracy_p10_p50_p90_h` |
+| `search_procedures(query)` | tekst | `wyniki[]`: `paragraf`, `tresc`, `cytat` |
+| `build_state_change(ids, state)` | ID, `ON`/`OFF` | `(ścieżka, stary_tekst, nowy_tekst)`, bez zapisu |
+| `apply_state_change(new_text, reason, ids, state)` | — | kopia do `backups/`, zapis pliku, wpis w czarnej skrzynce |
+
+Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`, `read_scenario`, `write_scenario`, `log_blackbox`, `patient_load_kw`, `total_load_kw`, `running_generators`, `burn_rate_l_h`, `generator_state`, `runtime_hours`.
+
+**Model obliczeń:**
+- Obciążenie = suma `kw` obwodów `ON` + pacjenci × stawki z `obciazenie_na_pacjenta_kw`.
+- Obciążenie dzielone równo między pracujące agregaty.
+- Spalanie agregatu = interpolacja liniowa krzywej `spalanie_l_h` po % obciążenia. Poniżej 25% przyjmujemy wartość dla 25% (ostrożnie).
+- `runtime_hours` symuluje krokami po 15 min. Obciążenie bazowe jest mnożone przez `forecast.load_multiplier(godzina)`, a pacjenci są dodawani bez mnożnika.
+- `propose_shedding` to dobór zachłanny: obwody `ON` z priorytetem 2–3, posortowane po `(-priorytet, waga)`. Dodaje kolejne, aż obciążenie ≤ limit i czas ≥ cel. Pomija obwody, po których odcięciu agregat spadłby poniżej minimum. Obwody z `decyzja_lekarza` trafiają do osobnej listy i **nie** do checklisty.
+
+## 5. `agent.py` — ACP i pętla modelu
+
+- Biblioteka: `agent-client-protocol` 1.1 (import `acp`), `acp.run_agent(WyspaAgent())`.
+- Zaimplementowane metody ACP: `initialize`, `new_session`, `prompt`, `cancel`. Brak `load_session` i trybów.
+- `prompt()`: dokleja wiadomość do historii sesji (w pamięci, `self.sessions[sid]`), potem do `MAX_STEPS = 8` razy: `llm_chat(history)` → jeśli są `tool_calls`, uruchamia narzędzia i dokleja wyniki jako `role: tool`. Jeśli ich nie ma, wysyła tekst do IDE i kończy.
+- Każde narzędzie w IDE to `ToolCallStart` (`in_progress`), a potem `ToolCallProgress` (`completed`/`failed`) z wynikiem JSON w treści.
+- `commit_switching`: buduje diff przez `tools.build_state_change`, wysyła `request_permission` z `FileEditToolCallContent` (ścieżka, stary i nowy tekst) i opcjami Zatwierdź/Odrzuć. Zapisuje tylko po `approve`.
+- Model: zmienna środowiskowa `WYSPA_MODEL`, domyślnie `qwen3:14b`. `think=False`, `temperature=0.1`.
+- Prompt systemowy: `SYSTEM_PROMPT`. Zasady cytowania, kolejność narzędzi, zakaz odcinania obwodów lekarskich, zapis stanu dopiero po „zrobione”.
+
+**Bezwzględne:** stdout należy do protokołu ACP. Żadnego `print()` w `agent.py` ani w modułach, które importuje (`tools`, `forecast`, `montecarlo`). Logi przez `logging` na stderr.
+
+### Jak dodać nowe narzędzie
+
+1. Napisz funkcję w `tools.py`. Zwraca `dict` z polem `zrodlo`, nie pisze na stdout.
+2. Dopisz krotkę do `TOOL_SPECS` w `agent.py`: `(nazwa, opis_dla_modelu, właściwości_parametrów)`. Opis pisz po polsku, krótko, tak żeby model wiedział, kiedy go użyć.
+3. Jeśli parametr jest wymagany, dopisz nazwę narzędzia do warunku `required` w `OLLAMA_TOOLS`.
+4. Opcjonalnie dodaj ikonę w `TOOL_KIND` (`read`, `search`, `edit`, `think`…).
+5. Jeśli narzędzie zmienia pliki, musi iść przez `request_permission` jak `commit_switching`.
+6. Dopisz krok do `SCRIPT` w `test_smoke.py` i uruchom test.
+
+## 6. `simulator.py`, `dashboard.py`, `forecast.py`, `montecarlo.py`
+
+- **simulator.py:** `reset` (domyślny scenariusz), `wypadek` (+4 OIOM, +14 SOR, 2 sale), `awaria_B`, `run` (co 2 s: −paliwo, +2 min czasu symulacji, zapis do `telemetry`). Logi na stderr.
+- **dashboard.py:** suwaki zapisują do `scenario`, a metryki liczą `get_status`, `risk_until_delivery` i `propose_shedding`. Nie woła LLM. Kolory: 🟢 ON, ⚫ OFF, 🟠 OFF i obwód lekarski.
+- **forecast.py:** `load_multiplier(godzina)`. Jeśli istnieje `data/hospital_load_profile.csv` (kolumny `hour`, `load_kw`), liczy średnią z pliku, w przeciwnym razie używa wbudowanego profilu `_FALLBACK`. Zamiana na model scikit-learn nie może zmienić sygnatury `load_multiplier(hour) -> float` (średnia ≈ 1.0).
+- **montecarlo.py:** `chance_fuel_lasts(runtime_h, dmin, dmax)`. 10 000 losowań: dostawa ~ U(dmin, dmax), spalanie ~ N(1, 7%). Błąd prognozy ML dojdzie tutaj jako trzecie źródło niepewności.
+
+## 7. Uruchamianie i testy
+
+```bash
+uv venv -p 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python simulator.py reset && .venv/bin/python simulator.py wypadek
+.venv/bin/python test_smoke.py
+.venv/bin/streamlit run dashboard.py
+ollama pull qwen3:14b
+```
+
+`test_smoke.py` sprawdza trzy rzeczy:
+- narzędzia na scenariuszu wypadku;
+- pełny przebieg agenta ze skryptowanym „modelem”, w tym diff i prośbę o zgodę (na kopii `grid_config.yaml`, przywracanej po teście);
+- odpowiedź na `initialize` po stdio.
+
+Uruchom go przed każdym commitem.
+
+Oczekiwane liczby dla `reset` + `wypadek` (zmiana danych je zmieni):
+
+| Stan | Czas do końca paliwa | Szansa dotrwania (dostawa 12–16 h) |
+|---|---|---|
+| Po wypadku | ok. 9,5 h | ok. 0% |
+| Po odcięciu priorytetu 3 | ok. 12,7 h | ok. 20% |
+| Plus zgoda lekarza (planowe, kuchnia, sterylizacja) | ok. 16,2 h | wysoka |
+
+## 8. Czego nie zostało sprawdzone
+
+- Agent z prawdziwym modelem (Ollama nie była zainstalowana przy tworzeniu szkieletu).
+- Wyświetlanie diffu i okna zgody w Air. ACP przewiduje to w protokole, ale trzeba to zobaczyć w IDE.
+- Czy `qwen3:14b` wywołuje narzędzia w dobrej kolejności. Jeśli nie, trzeba poprawić `SYSTEM_PROMPT` i opisy w `TOOL_SPECS`.
+
+## 9. Zasady pracy równoległej
+
+- Jeden plik ma jednego właściciela w danym czasie (patrz pakiety w [PROJEKT.md](PROJEKT.md#8-pakiety-pracy)).
+- Nie zmieniaj sygnatur funkcji z tabeli w sekcji 4 bez uzgodnienia, bo używa ich agent i panel.
+- Nowe pola w `grid_config.yaml` dodawaj tak, żeby stare działały: domyślna wartość w kodzie przez `.get()`.
+- Przed commitem: `test_smoke.py` musi przejść.
