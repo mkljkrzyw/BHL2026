@@ -65,17 +65,66 @@ Dyżurny elektryk albo technik działu technicznego, czasem kierownik, jeśli je
 
 ## 4. Rozwiązanie
 
-### 4.1 Co agent robi
-1. Odczytuje stan: paliwo, obciążenie agregatów (kW i %), pacjentów, obwody na piętrach.
-2. Liczy narzędziami:
-   - bilans mocy;
-   - czas pracy na paliwie z krzywej spalania z karty agregatu i z prognozy obciążenia w ciągu doby;
-   - szansę dotrwania do dostawy metodą Monte Carlo.
-3. Proponuje plan odciążenia według priorytetów zatwierdzonych przez szpital i podaje checklistę przełączeń: rozdzielnia, wyłącznik, kolejność.
-4. Obwodów wymagających wiedzy medycznej nie odcina. Niczego nie wysyła (mail i telefony w blackoucie nie działają). Daje dyżurnemu na ekranie gotowe pytanie z liczbami, np. „Czy można wstrzymać zabiegi planowe na 6 h? Odzyskamy 32 kW i ok. 1 h paliwa”. Dyżurny zanosi je lekarzowi osobiście, przez gońca albo przez radiotelefon wewnętrzny ([PROCEDURY_SIECIOWE.md §1.3–1.4](PROCEDURY_SIECIOWE.md)). Odpowiedź („lekarz zgodził się na kuchnię, na sterylizację nie”) wpisuje w Air, a agent przelicza plan.
-5. Cytuje źródło każdej liczby i zalecenia: `[źródło: calc_balance()]`, `[PROCEDURY_SIECIOWE.md §3.3]`.
-6. Gdy dyżurny napisze „zrobione”, proponuje zmianę rejestru stanu: diff w IDE, okno zgody, kopia zapasowa, wpis w czarnej skrzynce.
-7. Po dostawie paliwa mówi, co można z powrotem włączyć.
+### 4.1 Co agent robi, krok po kroku
+
+**Najpierw słowo o „narzędziach”.** Narzędzie to zwykła funkcja w Pythonie w pliku `tools.py`, np. `calc_balance()`. Model językowy sam niczego nie liczy. Prosi agenta: „wywołaj `calc_balance` z takimi parametrami”, agent uruchamia funkcję, a wynik (liczby w JSON) wraca do modelu. Model tylko czyta ten wynik i opisuje go człowiekowi. Dzięki temu liczby są zawsze takie same i sprawdzalne, a model nie może ich zmyślić. W IDE każde wywołanie narzędzia widać jako osobną kartę z wejściem i wynikiem.
+
+Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbiorniku 1300 l paliwa, dostawa za 12–16 h, właśnie przyjeżdżają ranni z wypadku. Liczby pochodzą z naszego kodu na danych przykładowych (`simulator.py reset` + `wypadek`).
+
+**Krok 1. Odczyt stanu** (narzędzie `get_status()`)
+- **Co:** zbiera w jednym miejscu wszystko, co dyżurny musiałby zebrać sam:
+  - paliwo w zbiorniku;
+  - ile kW bierze szpital i jak to się rozkłada na agregaty (kW i % mocy);
+  - ile paliwa na godzinę spala każdy agregat;
+  - ilu jest dodatkowych pacjentów;
+  - które obwody na których piętrach są włączone.
+- **Skąd:** w rzeczywistości ze sterownika agregatu i czujnika paliwa albo z ręcznego wpisu dyżurnego. Na demo z symulatora.
+- **Przykład:** po przyjęciu rannych szpital bierze 549 kW (było 523 kW, pacjenci dodali 26 kW). Oba agregaty pracują na 69% mocy i palą po 76 l/h.
+
+**Krok 2. Obliczenia** (narzędzia `calc_balance()` i `risk_until_delivery()`). Trzy różne rzeczy:
+
+- **a) Bilans mocy: czy agregaty to w ogóle uciągną?**
+  - Suma mocy włączonych obwodów i pacjentów, porównana z bezpiecznym limitem agregatów (80% mocy, [PROCEDURY_SIECIOWE.md §3.1](PROCEDURY_SIECIOWE.md)).
+  - Przykład: 549 kW przy limicie 640 kW, więc moc wystarcza. Problemem w tej scenie jest paliwo, nie moc. Gdyby padł agregat B, limit spadłby do 320 kW i trzeba by natychmiast odciąć ponad 200 kW.
+
+- **b) Na ile godzin starczy paliwa?**
+  - Każdy agregat ma w karcie katalogowej tabelę spalania: ile litrów na godzinę pali przy 25%, 50%, 75% i 100% obciążenia. Narzędzie odczytuje z niej spalanie dla bieżącego obciążenia (interpolacja między punktami).
+  - Nie dzieli jednak po prostu „paliwo ÷ spalanie”. Symuluje kolejne kwadranse i uwzględnia, że w nocy szpital bierze mniej prądu, a rano więcej (prognoza obciążenia w ciągu doby, `forecast.py`).
+  - Przykład: 1300 l starczy na ok. **9,5 h**. Dostawa będzie za 12–16 h, więc paliwa zabraknie.
+
+- **c) Jaka jest szansa, że dotrwamy do dostawy?** (Monte Carlo, `montecarlo.py`)
+  - Nie wiemy dokładnie, kiedy przyjedzie cysterna (podano tylko przedział 12–16 h) ani ile naprawdę pali stary agregat w mrozie.
+  - Komputer przelicza scenariusz 10 000 razy, za każdym razem losując czas dostawy z podanego przedziału i spalanie ±7% wokół karty. Wynik to odsetek przeliczeń, w których paliwa starczyło.
+  - Przykład: **0%**. W żadnym z 10 000 wariantów nie dotrwamy.
+
+**Krok 3. Plan odciążenia** (narzędzie `propose_shedding()`)
+- **Co:** wybiera obwody do odcięcia, aż paliwa starczy do dostawy.
+- **Według czego:** szpital z góry przypisał każdemu obwodowi priorytet w `grid_config.yaml` (1 = nigdy, 2 = tylko po decyzji lekarza, 3 = odcinać najpierw) i wagę, która ustala kolejność wewnątrz poziomu. Narzędzie idzie od najmniej ważnych.
+- **Pilnuje** też, żeby agregat nie zszedł poniżej ok. 30% obciążenia, bo to mu szkodzi ([§3.2](PROCEDURY_SIECIOWE.md)).
+- **Checklista** dla dyżurnego: która rozdzielnia, który wyłącznik, w jakiej kolejności, co sprawdzić po każdym kroku. Przykład pierwszej pozycji: „RG-0, wyłącznik Q0.4: WYŁĄCZ — Pralnia (35 kW). Odczekaj 30 s i sprawdź obciążenie agregatu”.
+- **Przykład:** odcięcie 6 obwodów priorytetu 3 (pralnia, klimatyzacja na trzech piętrach, windy osobowe, rezonans; razem 183 kW) daje **12,7 h** paliwa i szansę dotrwania **20%**. Tego nadal za mało, więc agent pokazuje, co dałyby obwody priorytetu 2.
+
+**Krok 4. Pytanie do lekarza** (wynik `propose_shedding()`, lista `wymaga_decyzji_lekarza`)
+- Obwodów priorytetu 2 (np. zabiegi planowe, kuchnia, sterylizacja) agent sam nie odcina, bo elektryk nie ma wiedzy medycznej.
+- **Niczego też nie wysyła**, bo mail i telefony w blackoucie nie działają. Daje dyżurnemu na ekranie gotowe pytanie z policzonym skutkiem, np. „Czy można wstrzymać zabiegi planowe? Odzyskamy 32 kW i ok. 0,8 h paliwa”.
+- Dyżurny zanosi je lekarzowi osobiście, przez gońca albo przez radiotelefon wewnętrzny ([§1.3–1.4](PROCEDURY_SIECIOWE.md)). Odpowiedź („na kuchnię i zabiegi planowe tak, na sterylizację nie”) wpisuje w Air, a agent przelicza plan.
+- **Przykład:** gdyby lekarz zgodził się na wszystkie trzy, paliwa starczy na **16,2 h**, a szansa dotrwania rośnie do **92%**.
+
+**Krok 5. Źródło przy każdej liczbie**
+- Każda liczba w odpowiedzi ma w nawiasie, skąd pochodzi: `[źródło: calc_balance()]` to wynik obliczenia, `[PROCEDURY_SIECIOWE.md §3.3]` to konkretny paragraf procedury.
+- Procedury agent znajduje narzędziem `search_procedures()`, które przeszukuje plik z procedurami i zwraca numer paragrafu i jego treść.
+- Po co: dyżurny (i jury) może w 5 sekund sprawdzić, że nic nie jest zmyślone.
+
+**Krok 6. Zapis po wykonaniu** (narzędzie `commit_switching`)
+- Dyżurny idzie do rozdzielni, przełącza wyłączniki według checklisty i pisze w Air „zrobione”.
+- Dopiero wtedy agent proponuje zmianę w rejestrze stanu rozdzielni (`grid_config.yaml`: przy odciętych obwodach `stan: ON` → `stan: OFF`).
+- IDE pokazuje kolorowy diff (czerwone: było, zielone: będzie) i okno „Zatwierdź / Odrzuć”. Plik zmienia się dopiero po kliknięciu „Zatwierdź”.
+- Przed zapisem agent robi kopię zapasową pliku (`backups/`), a całą decyzję zapisuje w czarnej skrzynce (`blackbox.jsonl`): kto, kiedy, co, dlaczego.
+- Rejestr niczym nie steruje. Zapisuje to, co człowiek już zrobił, żeby następne obliczenia startowały z prawdziwego stanu.
+
+**Krok 7. Po dostawie paliwa** (narzędzie `propose_restore()`)
+- Dyżurny pisze np. „przyjechało 2000 l”. Agent liczy, które odcięte obwody można bezpiecznie włączyć z powrotem: najpierw ważniejsze (priorytet 2, np. sterylizacja), potem reszta, dopóki paliwa starczy do następnej dostawy.
+- Daje checklistę załączeń w tej samej formie co przy odcinaniu.
 
 ### 4.2 Czego agent nie robi
 - Nie przełącza prądu. Niczym nie steruje.
