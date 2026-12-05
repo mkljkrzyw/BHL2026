@@ -50,27 +50,73 @@ JetBrains IDE (Air)  ◄── ACP / stdio ──►  agent.py ──► Ollama 
 
 ## Uruchomienie
 
-Wymagania: Python 3.12, zalecany [uv](https://docs.astral.sh/uv/) (bez niego skrypt użyje `venv` i `pip`). Skrypt tworzy `.venv`, instaluje `requirements.txt`, sprawdza importy i wypisuje gotowy wpis do `acp.json` z Twoimi ścieżkami.
+Wymagania: Python 3.12, zalecany [uv](https://docs.astral.sh/uv/) (bez niego skrypt użyje `venv` i `pip`, tylko wolniej).
+
+### 1. Instalacja (jednorazowo, w katalogu repo)
 
 **Windows (PowerShell):**
 ```powershell
-powershell -ExecutionPolicy Bypass -File setup.ps1 -Test   # -Test uruchamia też test_smoke.py
-.venv\Scripts\python.exe simulator.py reset
-.venv\Scripts\streamlit.exe run dashboard.py
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Test
 ```
 
 **macOS / Linux:**
 ```bash
 bash setup.sh --test
-.venv/bin/python simulator.py reset
-.venv/bin/streamlit run dashboard.py
 ```
 
-`test_smoke.py` działa bez Ollamy i bez IDE. Agent z prawdziwym modelem potrzebuje [Ollamy](https://ollama.com/download) (osobna instalacja) i `ollama pull qwen3:14b`.
+Co robi ta komenda:
 
-Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i wybierz agenta „Wyspa Energetyczna” w Air. Na Windows `command` wskazuje `.venv\Scripts\python.exe`.
+| Część | Znaczenie |
+|---|---|
+| `powershell` | Uruchamia nowy proces PowerShella tylko dla tego skryptu |
+| `-ExecutionPolicy Bypass` | Pozwala uruchomić skrypt `.ps1` tylko w tym jednym procesie. Windows domyślnie blokuje skrypty; ustawienia systemu się nie zmieniają |
+| `-File setup.ps1` | Skrypt do uruchomienia |
+| `-Test` | Na końcu uruchamia też `test_smoke.py`. Bez tej flagi skrypt tylko instaluje |
 
-Edytor: PyCharm i VS Code same wykrywają `.venv` w katalogu repo. `pyrightconfig.json` wskazuje go też Pylance/Pyright.
+Kroki skryptu:
+1. Tworzy `.venv` z Pythonem 3.12. Jeśli `.venv` już istnieje, zostaje.
+2. Instaluje pakiety z `requirements.txt` (pierwszy raz kilka minut, potem sekundy).
+3. Sprawdza, czy pakiety się importują (`Pakiety OK`).
+4. Z `-Test`: uruchamia `test_smoke.py`. Oczekiwany wynik: dwie linie `OK agent…` i `OK ACP stdio…`. Test resetuje scenariusz w `telemetry.db` do stanu „po wypadku”.
+5. Ostrzega, jeśli nie ma Ollamy.
+6. Wypisuje gotowy wpis do `acp.json` z Twoimi ścieżkami.
+
+Skrypt można uruchamiać wielokrotnie, np. po zmianie `requirements.txt`.
+
+### 2. Włączenie venv (w każdym nowym terminalu)
+
+```powershell
+.venv\Scripts\Activate.ps1          # Windows, PowerShell
+.venv\Scripts\activate.bat          # Windows, cmd
+source .venv/Scripts/activate       # Windows, Git Bash
+source .venv/bin/activate           # macOS / Linux
+```
+
+Po włączeniu na początku linii terminala widać `(.venv)`, a `python` i `streamlit` biorą pakiety z projektu. Wyłączenie: `deactivate`.
+
+Jeśli PowerShell odpowie „running scripts is disabled on this system”, jednorazowo pozwól na lokalne skrypty dla swojego konta:
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+VS Code i PyCharm włączają `.venv` same w terminalu wbudowanym, jeśli wybrany jest interpreter `.venv` (VS Code: `Ctrl+Shift+P` → „Python: Select Interpreter”).
+
+### 3. Praca (venv włączony)
+
+```bash
+python simulator.py reset           # scenariusz startowy
+python simulator.py wypadek         # wypadek masowy
+python test_smoke.py                # test bez Ollamy i bez IDE, przed każdym commitem
+streamlit run dashboard.py          # panel „co jeśli” w przeglądarce
+```
+
+Bez włączania venv działa to samo z pełną ścieżką: `.venv\Scripts\python.exe test_smoke.py` (Windows) albo `.venv/bin/python test_smoke.py` (macOS/Linux).
+
+### 4. Model i IDE
+
+Agent z prawdziwym modelem potrzebuje [Ollamy](https://ollama.com/download) (osobna instalacja, nie pakiet Pythona), a potem `ollama pull qwen3:14b`.
+
+Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i wybierz agenta „Wyspa Energetyczna” w Air. IDE samo uruchamia `agent.py` przez Pythona z `.venv`, więc do tego venv nie trzeba włączać.
 
 ## Scenariusz demo
 
