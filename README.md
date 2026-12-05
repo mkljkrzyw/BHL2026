@@ -5,9 +5,9 @@ Lokalny agent AI, który podczas wielodniowego blackoutu pomaga dyżurnemu elekt
 BEST Hacking League 2026, tor AI (JetBrains).
 
 **Dokumentacja dla zespołu i agentów:**
-- [PROJEKT.md](PROJEKT.md): problem, pomysł, decyzje, scenariusz demo, pakiety pracy.
-- [ARCHITEKTURA.md](ARCHITEKTURA.md): struktura kodu, formaty danych, API narzędzi, jak dodawać zmiany.
-- [DO_ZROBIENIA.md](DO_ZROBIENIA.md): weryfikacja faktów, norm i danych o agregatach przed slajdami.
+- [PROJEKT.md](docs/PROJEKT.md): problem, pomysł, decyzje, scenariusz demo, pakiety pracy.
+- [ARCHITEKTURA.md](docs/ARCHITEKTURA.md): struktura kodu, formaty danych, API narzędzi, jak dodawać zmiany.
+- [DO_ZROBIENIA.md](docs/DO_ZROBIENIA.md): weryfikacja faktów, norm i danych o agregatach przed slajdami.
 
 ## Problem
 
@@ -71,13 +71,13 @@ Co robi ta komenda:
 | `powershell` | Uruchamia nowy proces PowerShella tylko dla tego skryptu |
 | `-ExecutionPolicy Bypass` | Pozwala uruchomić skrypt `.ps1` tylko w tym jednym procesie. Windows domyślnie blokuje skrypty; ustawienia systemu się nie zmieniają |
 | `-File setup.ps1` | Skrypt do uruchomienia |
-| `-Test` | Na końcu uruchamia też `test_smoke.py`. Bez tej flagi skrypt tylko instaluje |
+| `-Test` | Na końcu uruchamia też `tests/test_smoke.py`. Bez tej flagi skrypt tylko instaluje |
 
 Kroki skryptu:
 1. Tworzy `.venv` z Pythonem 3.12. Jeśli `.venv` już istnieje, zostaje.
 2. Instaluje pakiety z `requirements.txt` (pierwszy raz kilka minut, potem sekundy).
 3. Sprawdza, czy pakiety się importują (`Pakiety OK`).
-4. Z `-Test`: uruchamia `test_smoke.py`. Oczekiwany wynik: dwie linie `OK agent…` i `OK ACP stdio…`. Test resetuje scenariusz w `telemetry.db` do stanu „po wypadku”.
+4. Z `-Test`: uruchamia `tests/test_smoke.py`. Oczekiwany wynik: dwie linie `OK agent…` i `OK ACP stdio…`. Test resetuje scenariusz w `telemetry.db` do stanu „po wypadku”.
 5. Ostrzega, jeśli nie ma Ollamy.
 6. Wypisuje gotowy wpis do `acp.json` z Twoimi ścieżkami.
 
@@ -104,13 +104,13 @@ VS Code i PyCharm włączają `.venv` same w terminalu wbudowanym, jeśli wybran
 ### 3. Praca (venv włączony)
 
 ```bash
-python simulator.py reset           # scenariusz startowy
-python simulator.py wypadek         # wypadek masowy
-python test_smoke.py                # test bez Ollamy i bez IDE, przed każdym commitem
-streamlit run dashboard.py          # panel „co jeśli” w przeglądarce
+python src/simulator.py reset           # scenariusz startowy
+python src/simulator.py wypadek         # wypadek masowy
+python tests/test_smoke.py                # test bez Ollamy i bez IDE, przed każdym commitem
+streamlit run src/dashboard.py          # panel „co jeśli” w przeglądarce
 ```
 
-Bez włączania venv działa to samo z pełną ścieżką: `.venv\Scripts\python.exe test_smoke.py` (Windows) albo `.venv/bin/python test_smoke.py` (macOS/Linux).
+Bez włączania venv działa to samo z pełną ścieżką: `.venv\Scripts\python.exe tests/test_smoke.py` (Windows) albo `.venv/bin/python tests/test_smoke.py` (macOS/Linux).
 
 ### 4. Model i IDE
 
@@ -120,13 +120,13 @@ Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrain
 
 ## Scenariusz demo
 
-1. `simulator.py reset`: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h.
-2. `simulator.py wypadek`: wypadek masowy, 4 pacjentów na OIOM, 14 na SOR, 2 sale operacyjne.
+1. `src/simulator.py reset`: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h.
+2. `src/simulator.py wypadek`: wypadek masowy, 4 pacjentów na OIOM, 14 na SOR, 2 sale operacyjne.
 3. W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?”. Agent liczy: paliwa na ok. 9,5 h, szansa dotrwania do dostawy bliska zera. Proponuje odciąć obwody priorytetu 3 (pralnia, klimatyzacja, windy, rezonans) z checklistą, a o zabiegi planowe, kuchnię i sterylizację pyta lekarza.
 4. „Zrobione.” → diff `grid_config.yaml` i okno zgody w IDE → zapis, kopia zapasowa, wpis w czarnej skrzynce. Panel obok zmienia kolory.
 5. (opcjonalnie) „Przyjechało 2000 l” → `propose_restore` mówi, co można z powrotem włączyć.
 
-Drugi scenariusz (README, nie na scenie): `simulator.py awaria_B`, czyli pada agregat B i trzeba natychmiast zejść z obciążeniem.
+Drugi scenariusz (README, nie na scenie): `src/simulator.py awaria_B`, czyli pada agregat B i trzeba natychmiast zejść z obciążeniem.
 
 ## Zbiór danych
 
@@ -141,15 +141,17 @@ Dane są syntetyczne, zbudowane z publicznych źródeł:
 
 | Plik | Co robi |
 |---|---|
-| `agent.py` | Serwer ACP (stdio), pętla model ↔ narzędzia, diff i prośba o zgodę |
-| `tools.py` | Wszystkie obliczenia i dostęp do danych |
-| `forecast.py` | Mnożnik obciążenia według godziny doby (do zamiany na model scikit-learn) |
-| `montecarlo.py` | Szansa dotrwania do dostawy (10 000 losowań) |
-| `simulator.py` | Scenariusze i upływ czasu zamiast prawdziwych czujników |
-| `dashboard.py` | Panel z suwakami „co jeśli” |
-| `grid_config.yaml` | Rejestr obwodów po piętrach, priorytety, agregaty |
-| `PROCEDURY_SIECIOWE.md` | Procedury z numerami §, cytowane przez agenta |
-| `test_smoke.py` | Test bez Ollamy i IDE |
+| `src/agent.py` | Serwer ACP (stdio), pętla model ↔ narzędzia, diff i prośba o zgodę |
+| `src/tools.py` | Wszystkie obliczenia i dostęp do danych |
+| `src/forecast.py` | Mnożnik obciążenia według godziny doby (do zamiany na model scikit-learn) |
+| `src/montecarlo.py` | Szansa dotrwania do dostawy (10 000 losowań) |
+| `src/simulator.py` | Scenariusze i upływ czasu zamiast prawdziwych czujników |
+| `src/dashboard.py` | Panel z suwakami „co jeśli” |
+| `tests/test_smoke.py` | Test bez Ollamy i IDE |
+| `data/grid_config.yaml` | Rejestr obwodów po piętrach, priorytety, agregaty |
+| `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami §, cytowane przez agenta |
+| `runtime/` | Generowane w trakcie pracy, poza gitem: `telemetry.db` (scenariusz), `blackbox.jsonl` (czarna skrzynka), `backups/` (kopie rejestru) |
+| `docs/` | Pomysł i decyzje (`PROJEKT.md`), budowa kodu (`ARCHITEKTURA.md`), weryfikacja (`DO_ZROBIENIA.md`, `weryfikacja/`), źródła (`research/`) |
 
 ## Rozwój
 

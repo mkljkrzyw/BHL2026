@@ -19,12 +19,14 @@ import yaml
 import forecast
 import montecarlo
 
-BASE = Path(__file__).resolve().parent
-CONFIG = BASE / "grid_config.yaml"
-PROCEDURES = BASE / "PROCEDURY_SIECIOWE.md"
-DB = BASE / "telemetry.db"
-BLACKBOX = BASE / "blackbox.jsonl"
-BACKUPS = BASE / "backups"
+BASE = Path(__file__).resolve().parent.parent          # katalog główny repo (ten plik leży w src/)
+CONFIG = BASE / "data" / "grid_config.yaml"            # dane szpitala: rejestr obwodów
+PROCEDURES = BASE / "data" / "PROCEDURY_SIECIOWE.md"
+RUNTIME = BASE / "runtime"                             # pliki generowane w trakcie pracy (poza gitem)
+DB = RUNTIME / "telemetry.db"
+BLACKBOX = RUNTIME / "blackbox.jsonl"
+BACKUPS = RUNTIME / "backups"
+RUNTIME.mkdir(exist_ok=True)
 
 DEFAULT_SCENARIO = {
     "godzina_blackoutu": 9.0,      # ile godzin trwa już blackout

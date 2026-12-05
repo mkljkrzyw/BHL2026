@@ -46,7 +46,7 @@ Lokalny agent AI na laptopie dyżurnego elektryka szpitala, który w wielodniowy
 - „W Portugalii ustalenie, ile paliwa mają szpitale, zajęło prawie 5 godzin.”
 
 ### 2.2 Źródła
-Wszystkie liczby pochodzą z raportów w [docs/research/](docs/research/), każde twierdzenie ma tam link. **Przed slajdem otwórz oryginał przynajmniej dla NIK i rozporządzenia MZ.**
+Wszystkie liczby pochodzą z raportów w [docs/research/](research/), każde twierdzenie ma tam link. **Przed slajdem otwórz oryginał przynajmniej dla NIK i rozporządzenia MZ.**
 - `szpitale-blackout-stan-obecny.md`: prawo, NIK, praktyka odciążania, Portugalia, Sandy.
 - `ukraina-bliski-wschod-rozwiazania.md`: Ukraina, Izrael, Gaza, Liban; kolejność odciążania.
 - `ai-cyberataki-energetyka.md`: weryfikacja tezy o AI i cyberatakach.
@@ -69,7 +69,7 @@ Dyżurny elektryk albo technik działu technicznego, czasem kierownik, jeśli je
 
 **Najpierw słowo o „narzędziach”.** Narzędzie to zwykła funkcja w Pythonie w pliku `tools.py`, np. `calc_balance()`. Model językowy sam niczego nie liczy. Prosi agenta: „wywołaj `calc_balance` z takimi parametrami”, agent uruchamia funkcję, a wynik (liczby w JSON) wraca do modelu. Model tylko czyta ten wynik i opisuje go człowiekowi. Dzięki temu liczby są zawsze takie same i sprawdzalne, a model nie może ich zmyślić. W IDE każde wywołanie narzędzia widać jako osobną kartę z wejściem i wynikiem.
 
-Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbiorniku 1300 l paliwa, dostawa za 12–16 h, właśnie przyjeżdżają ranni z wypadku. Liczby pochodzą z naszego kodu na danych przykładowych (`simulator.py reset` + `wypadek`).
+Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbiorniku 1300 l paliwa, dostawa za 12–16 h, właśnie przyjeżdżają ranni z wypadku. Liczby pochodzą z naszego kodu na danych przykładowych (`src/simulator.py reset` + `wypadek`).
 
 **Krok 1. Odczyt stanu** (narzędzie `get_status()`)
 - **Co:** zbiera w jednym miejscu wszystko, co dyżurny musiałby zebrać sam:
@@ -84,7 +84,7 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
 **Krok 2. Obliczenia** (narzędzia `calc_balance()` i `risk_until_delivery()`). Trzy różne rzeczy:
 
 - **a) Bilans mocy: czy agregaty to w ogóle uciągną?**
-  - Suma mocy włączonych obwodów i pacjentów, porównana z bezpiecznym limitem agregatów (80% mocy, [PROCEDURY_SIECIOWE.md §3.1](PROCEDURY_SIECIOWE.md)).
+  - Suma mocy włączonych obwodów i pacjentów, porównana z bezpiecznym limitem agregatów (80% mocy, [PROCEDURY_SIECIOWE.md §3.1](../data/PROCEDURY_SIECIOWE.md)).
   - Przykład: 549 kW przy limicie 640 kW, więc moc wystarcza. Problemem w tej scenie jest paliwo, nie moc. Gdyby padł agregat B, limit spadłby do 320 kW i trzeba by natychmiast odciąć ponad 200 kW.
 
 - **b) Na ile godzin starczy paliwa?**
@@ -100,14 +100,14 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
 **Krok 3. Plan odciążenia** (narzędzie `propose_shedding()`)
 - **Co:** wybiera obwody do odcięcia, aż paliwa starczy do dostawy.
 - **Według czego:** szpital z góry przypisał każdemu obwodowi priorytet w `grid_config.yaml` (1 = nigdy, 2 = tylko po decyzji lekarza, 3 = odcinać najpierw) i wagę, która ustala kolejność wewnątrz poziomu. Narzędzie idzie od najmniej ważnych.
-- **Pilnuje** też, żeby agregat nie zszedł poniżej ok. 30% obciążenia, bo to mu szkodzi ([§3.2](PROCEDURY_SIECIOWE.md)).
+- **Pilnuje** też, żeby agregat nie zszedł poniżej ok. 30% obciążenia, bo to mu szkodzi ([§3.2](../data/PROCEDURY_SIECIOWE.md)).
 - **Checklista** dla dyżurnego: która rozdzielnia, który wyłącznik, w jakiej kolejności, co sprawdzić po każdym kroku. Przykład pierwszej pozycji: „RG-0, wyłącznik Q0.4: WYŁĄCZ — Pralnia (35 kW). Odczekaj 30 s i sprawdź obciążenie agregatu”.
 - **Przykład:** odcięcie 6 obwodów priorytetu 3 (pralnia, klimatyzacja na trzech piętrach, windy osobowe, rezonans; razem 183 kW) daje **12,7 h** paliwa i szansę dotrwania **20%**. Tego nadal za mało, więc agent pokazuje, co dałyby obwody priorytetu 2.
 
 **Krok 4. Pytanie do lekarza** (wynik `propose_shedding()`, lista `wymaga_decyzji_lekarza`)
 - Obwodów priorytetu 2 (np. zabiegi planowe, kuchnia, sterylizacja) agent sam nie odcina, bo elektryk nie ma wiedzy medycznej.
 - **Niczego też nie wysyła**, bo mail i telefony w blackoucie nie działają. Daje dyżurnemu na ekranie gotowe pytanie z policzonym skutkiem, np. „Czy można wstrzymać zabiegi planowe? Odzyskamy 32 kW i ok. 0,8 h paliwa”.
-- Dyżurny zanosi je lekarzowi osobiście, przez gońca albo przez radiotelefon wewnętrzny ([§1.3–1.4](PROCEDURY_SIECIOWE.md)). Odpowiedź („na kuchnię i zabiegi planowe tak, na sterylizację nie”) wpisuje w Air, a agent przelicza plan.
+- Dyżurny zanosi je lekarzowi osobiście, przez gońca albo przez radiotelefon wewnętrzny ([§1.3–1.4](../data/PROCEDURY_SIECIOWE.md)). Odpowiedź („na kuchnię i zabiegi planowe tak, na sterylizację nie”) wpisuje w Air, a agent przelicza plan.
 - **Przykład:** gdyby lekarz zgodził się na wszystkie trzy, paliwa starczy na **16,2 h**, a szansa dotrwania rośnie do **92%**.
 
 **Krok 5. Źródło przy każdej liczbie**
@@ -166,7 +166,7 @@ Dlaczego nie sam skrypt: skrypt nie zrozumie „przyjeżdża 20 rannych, cystern
 |---|---|---|
 | 0:00–0:45 | Problem: trzy zdania z 2.1 | Slajd |
 | 0:45–1:15 | Stan wyjściowy: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h | Air + panel obok |
-| 1:15–1:30 | `simulator.py wypadek` | Panel: 9,5 h paliwa, szansa dotrwania ok. 0% |
+| 1:15–1:30 | `src/simulator.py wypadek` | Panel: 9,5 h paliwa, szansa dotrwania ok. 0% |
 | 1:30–2:45 | W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?” | Karty narzędzi po kolei, plan z cytatami, checklista, pytanie do lekarza o zabiegi planowe, kuchnię i sterylizację |
 | 2:45–3:30 | „Zrobione.” | Diff `grid_config.yaml`, okno zgody, klik, panel zmienia kolory, szansa rośnie |
 | 3:30–4:00 | Juror przesuwa suwak (np. więcej pacjentów) | Liczby zmieniają się na żywo |
@@ -191,11 +191,11 @@ Każdy pakiet ma właściciela plików. Dwie osoby nie edytują tego samego plik
 
 | Pakiet | Pliki | Zadanie | Gotowe, gdy | Zależy od |
 |---|---|---|---|---|
-| **P1 Agent w Air** | `agent.py`, `acp.json.example` | Ollama i qwen3:14b, podpięcie do Air, sprawdzenie diffu i okna zgody, strojenie `SYSTEM_PROMPT` i opisów narzędzi | Pełna ścieżka demo działa w Air 3 razy z rzędu | — |
+| **P1 Agent w Air** | `src/agent.py`, `acp.json.example` | Ollama i qwen3:14b, podpięcie do Air, sprawdzenie diffu i okna zgody, strojenie `SYSTEM_PROMPT` i opisów narzędzi | Pełna ścieżka demo działa w Air 3 razy z rzędu | — |
 | **P2 Dane realne** | `grid_config.yaml`, `README.md` (sekcja danych) | Prawdziwa karta katalogowa agregatu (spalanie 25/50/75/100%), moce urządzeń OIOM i sali operacyjnej, źródła | Brak „DO UZUPEŁNIENIA” w README | — |
-| **P3 Prognoza ML** | `forecast.py`, `data/` | Wyciąg profilu szpitala z DOE do `data/hospital_load_profile.csv`, model scikit-learn, błąd prognozy | `load_multiplier()` zwraca prognozę z modelu; błąd zapisany dla Monte Carlo | — |
-| **P4 Monte Carlo + ML** | `montecarlo.py` | Dodanie błędu prognozy jako trzeciej niepewności | Test przechodzi, wynik w panelu | P3 |
-| **P5 Panel** | `dashboard.py` | Czytelny widok na rzutnik: duże liczby, schemat pięter, histogram Monte Carlo | Wygląda dobrze na 1920×1080 obok Air | — |
+| **P3 Prognoza ML** | `src/forecast.py`, `data/` | Wyciąg profilu szpitala z DOE do `data/hospital_load_profile.csv`, model scikit-learn, błąd prognozy | `load_multiplier()` zwraca prognozę z modelu; błąd zapisany dla Monte Carlo | — |
+| **P4 Monte Carlo + ML** | `src/montecarlo.py` | Dodanie błędu prognozy jako trzeciej niepewności | Test przechodzi, wynik w panelu | P3 |
+| **P5 Panel** | `src/dashboard.py` | Czytelny widok na rzutnik: duże liczby, schemat pięter, histogram Monte Carlo | Wygląda dobrze na 1920×1080 obok Air | — |
 | **P6 Procedury** | `PROCEDURY_SIECIOWE.md` | Dopracowanie procedur (np. zatrucie CO przy agregacie, tankowanie) w formacie `§x.y.` | Agent cytuje właściwe § w demo | — |
 | **P7 Prezentacja** | slajdy, nagranie | 5 slajdów: problem, rozwiązanie, demo, architektura, rozwój; nagranie zapasowe | Wysłane do 11:45 | P1 |
 

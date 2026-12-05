@@ -16,10 +16,10 @@ agent.py ──────────────► Ollama (qwen3:14b, localh
 tools.py ──► forecast.py   (mnożnik obciążenia wg godziny doby)
   │     └──► montecarlo.py (szansa dotrwania do dostawy)
   │
-  ├── czyta/zapisuje: grid_config.yaml      (rejestr obwodów, agregaty)
-  ├── czyta/zapisuje: telemetry.db          (scenariusz: paliwo, pacjenci, czas)
-  ├── czyta:          PROCEDURY_SIECIOWE.md (paragrafy §)
-  └── dopisuje:       blackbox.jsonl, backups/
+  ├── czyta/zapisuje: data/grid_config.yaml      (rejestr obwodów, agregaty)
+  ├── czyta/zapisuje: runtime/telemetry.db       (scenariusz: paliwo, pacjenci, czas)
+  ├── czyta:          data/PROCEDURY_SIECIOWE.md (paragrafy §)
+  └── dopisuje:       runtime/blackbox.jsonl, runtime/backups/
 
 simulator.py ──► telemetry.db   (upływ czasu, zużycie paliwa, zdarzenia)
 dashboard.py ──► tools.py + telemetry.db (suwaki „co jeśli”, bez LLM)
@@ -27,24 +27,28 @@ dashboard.py ──► tools.py + telemetry.db (suwaki „co jeśli”, bez LLM)
 
 ## 2. Pliki
 
+Katalogi: `src/` to kod (moduły importują się po nazwie, bo Python dodaje katalog uruchamianego skryptu do ścieżki; `acp.json` wskazuje `src/agent.py`), `tests/` to test dymny, `data/` to dane szpitala, które agent czyta i zmienia, `runtime/` to pliki generowane w trakcie pracy (poza gitem), a `docs/` to dokumentacja. Ścieżki są zdefiniowane tylko w `tools.py` (`CONFIG`, `PROCEDURES`, `DB`, `BLACKBOX`, `BACKUPS`); inne moduły biorą je stamtąd.
+
 | Plik | Rola | Kto go importuje |
 |---|---|---|
-| `agent.py` | Serwer ACP, pętla model ↔ narzędzia, diff i prośba o zgodę | uruchamiany przez IDE |
-| `tools.py` | Wszystkie obliczenia i dostęp do danych | `agent.py`, `simulator.py`, `dashboard.py`, `test_smoke.py` |
-| `forecast.py` | Profil dobowy obciążenia (mnożnik 0–23 h) | `tools.py` |
-| `montecarlo.py` | Losowania: czas dostawy × spalanie | `tools.py` |
-| `simulator.py` | CLI scenariuszy i pętla czasu | uruchamiany ręcznie |
-| `dashboard.py` | Panel Streamlit z suwakami | `streamlit run` |
-| `grid_config.yaml` | Dane szpitala: agregaty, paliwo, piętra, obwody | `tools.py` |
-| `PROCEDURY_SIECIOWE.md` | Procedury z numerami §1.1… | `tools.search_procedures` |
-| `test_smoke.py` | Test bez Ollamy i bez IDE | uruchamiany ręcznie |
+| `src/agent.py` | Serwer ACP, pętla model ↔ narzędzia, diff i prośba o zgodę | uruchamiany przez IDE |
+| `src/tools.py` | Wszystkie obliczenia i dostęp do danych | `agent.py`, `simulator.py`, `dashboard.py`, `test_smoke.py` |
+| `src/forecast.py` | Profil dobowy obciążenia (mnożnik 0–23 h) | `src/tools.py` |
+| `src/montecarlo.py` | Losowania: czas dostawy × spalanie | `src/tools.py` |
+| `src/simulator.py` | CLI scenariuszy i pętla czasu | uruchamiany ręcznie |
+| `src/dashboard.py` | Panel Streamlit z suwakami | `streamlit run` |
+| `data/grid_config.yaml` | Dane szpitala: agregaty, paliwo, piętra, obwody | `src/tools.py` |
+| `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami §1.1… | `tools.search_procedures` |
+| `tests/test_smoke.py` | Test bez Ollamy i bez IDE | uruchamiany ręcznie |
 | `acp.json.example` | Wzór `~/.jetbrains/acp.json` | człowiek |
 | `requirements.txt` | Zależności Pythona (wersje sprawdzone testem) | `setup.ps1`, `setup.sh` |
 | `setup.ps1`, `setup.sh` | Tworzą `.venv`, instalują pakiety, wypisują wpis do `acp.json` | człowiek |
 | `pyrightconfig.json` | Wskazuje edytorowi `.venv` | Pylance / Pyright |
+| `docs/PROJEKT.md`, `docs/ARCHITEKTURA.md`, `docs/DO_ZROBIENIA.md` | Pomysł i decyzje, budowa kodu, weryfikacja faktów | ludzie i asystenci AI |
 | `docs/research/` | Raporty ze źródłami do slajdów i README | ludzie |
+| `docs/weryfikacja/` | Wyniki weryfikacji faktów i obliczeń | ludzie |
 
-Pliki generowane (w `.gitignore`): `telemetry.db`, `blackbox.jsonl`, `backups/`, `.venv/`.
+Pliki generowane (w `.gitignore`): `runtime/` (`telemetry.db`, `blackbox.jsonl`, `backups/`; katalog tworzy `tools.py` przy imporcie) oraz `.venv/`.
 
 ## 3. Dane
 
@@ -171,9 +175,9 @@ Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`,
 
 ```bash
 bash setup.sh                     # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
-.venv/bin/python simulator.py reset && .venv/bin/python simulator.py wypadek
-.venv/bin/python test_smoke.py
-.venv/bin/streamlit run dashboard.py
+.venv/bin/python src/simulator.py reset && .venv/bin/python src/simulator.py wypadek
+.venv/bin/python tests/test_smoke.py
+.venv/bin/streamlit run src/dashboard.py
 ollama pull qwen3:14b
 ```
 

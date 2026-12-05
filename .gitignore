@@ -1,7 +1,5 @@
 .venv/
 __pycache__/
-telemetry.db
-blackbox.jsonl
-backups/
+runtime/
 *.testbak
 .DS_Store
