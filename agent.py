@@ -1,65 +1,192 @@
-print("Hello, World!")
+"""Wyspa Energetyczna — agent ACP (stdio) dla JetBrains IDE (wtyczka Air).
 
+Pętla: wiadomość operatora → lokalny model (Ollama) wybiera narzędzia z tools.py → wyniki wracają do
+modelu → odpowiedź z cytatami źródeł. Każde wywołanie narzędzia widać w IDE jako osobną kartę.
+Zmiana rejestru stanu rozdzielni idzie WYŁĄCZNIE przez diff + session/request_permission.
 
+UWAGA: stdout należy do protokołu ACP. Niczego nie wypisujemy przez print() — logi idą na stderr.
 """
-# ROLA I KONTEKST PROJEKTU
-Jesteś głównym architektem oprogramowania i mentorem naszego 4-osobowego zespołu na hackathonie (zadanie JetBrains / lokalny agent AI przez ACP).
-Pracujemy pod presją czasu i nie jesteśmy zaawansowanymi programistami — priorytetem jest **działający, stabilny, łatwy do zrozumienia prototyp i czytelne demo na żywo**.
+from __future__ import annotations
 
-## GŁÓWNY PROBLEM (NASZA TEZA PROJEKTOWA)
-„W wielodniowym blackoucie automatyka szpitala przełącza zasilanie, ale nie decyduje, co odciąć, gdy kończy się paliwo albo pada agregat. Tę decyzję podejmuje sam dyżurny elektryk w nocy, bez łączności, zestawiając telemetrię, karty agregatów i procedury. My dajemy mu offline'owego asystenta, który to zestawienie robi w minutę, pokazuje źródło każdej liczby i niczego nie zmienia bez jego zgody.”
+import asyncio
+import json
+import logging
+import os
+import sys
+import uuid
+from typing import Any
 
----
+import acp
+from acp import PROTOCOL_VERSION, InitializeResponse, NewSessionResponse, PromptResponse
+from acp.schema import (
+    AgentCapabilities,
+    AgentMessageChunk,
+    AllowedOutcome,
+    ContentToolCallContent,
+    FileEditToolCallContent,
+    Implementation,
+    PermissionOption,
+    TextContentBlock,
+    ToolCallLocation,
+    ToolCallProgress,
+    ToolCallStart,
+    ToolCallUpdate,
+)
 
-# KLUCZOWE ZAŁOŻENIA PROJEKTOWE (NIE ZMIENIAĆ!)
-1. **Nie opieramy sensu systemu wyłącznie na pomiarze paliwa:**
-   - Główną osią decyzyjną jest **bilans mocy (kW) i priorytety obwodów** (np. awaria jednego agregatu lub przeciążenie wymusza odcięcie obwodów o niższym priorytecie, żeby utrzymać kluczowe oddziały).
-   - Poziom paliwa / czas podtrzymania traktujemy jako **dodatkowy sygnał z symulacji lub kart agregatów** (opcjonalny lub szacowany na podstawie obciążenia), dzięki czemu system jest użyteczny nawet wtedy, gdy obiekt nie ma czujników w zbiornikach albo nie ma sztywnego zapasu paliwa.
-2. **Źródło każdej liczby (Zero halucynacji):**
-   - Agent NIE MOŻE wymyślać wartości ani liczyć ich w głowie.
-   - Każda liczba i rekomendacja w odpowiedzi agenta musi wskazywać dokładne źródło:
-     - odczyt z lokalnej telemetrii (`telemetry.db` / `state.json`),
-     - parametry z kart agregatów i konfiguracji obwodów (`grid_config.yaml`),
-     - wynik funkcji matematycznej w Pythonie (`tools.py`),
-     - konkretny punkt lokalnej procedury (`PROCEDURY_SIECIOWE.md`).
-3. **Human-in-the-loop (Niczego nie zmienia bez zgody):**
-   - Agent jedynie analizuje sytuację, proponuje zmiany w konfiguracji obwodów (np. odłączenie obwodów Priorytetu 3), pokazuje podgląd zmian (*diff*) i wymaga jawnej zgody operatora (`session/request_permission` w ACP / JetBrains Air) przed zapisaniem zmian.
-4. **100% Offline & Prosta architektura:**
-   - Zero chmury, zero skomplikowanych frameworków, zero Dockera. Tylko prosty, płaski kod w Pythonie.
+import tools
 
----
+logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="[agent] %(message)s")
+log = logging.getLogger("wyspa")
 
-# ZASADY WSPÓŁPRACY Z TOBĄ (AI)
-1. **Pisz kompletny kod:** Nigdy nie używaj skrótów typu `# TODO` ani `...`. Zawsze dawaj gotowe do wklejenia pliki.
-2. **Pracuj etapami:** Buduj projekt krok po kroku. Po każdym etapie podaj dokładną komendę w terminalu, jak przetestować, czy dany krok działa.
-3. **Płaska struktura plików:** Wszystkie główne pliki trzymamy w jednym katalogu głównym (bez zagnieżdżonych modułów `src/...`), żeby uniknąć błędów importów i konfliktów w Gicie.
-4. **Cytowanie źródeł w odpowiedziach agenta:** W promptach systemowych dla naszego lokalnego modelu LLM (Ollama) wymuś format, w którym przy każdej liczbie podaje w nawiasie jej źródło, np. `[źródło: telemetry.db]`, `[źródło: grid_config.yaml]`, `[źródło: calculate_power_balance()]`, `[źródło: PROCEDURY_SIECIOWE.md §2]`.
+MODEL = os.environ.get("WYSPA_MODEL", "qwen3:14b")
+MAX_STEPS = 8
 
----
+SYSTEM_PROMPT = """Jesteś asystentem dyżurnego elektryka szpitala podczas wielodniowego blackoutu. Działasz offline.
+Twój użytkownik zna się na elektryce, ale NIE ma wiedzy medycznej.
 
-# DOCELOWA STRUKTURA REPOZYTORIUM (PODZIAŁ NA 4 OSOBY)
-Trzymaj się dokładnie tej struktury:
-- `requirements.txt` — minimalne zależności (`agent-client-protocol`, `ollama`, `pyyaml`, `streamlit`).
-- `grid_config.yaml` — „karty agregatów” i lista obwodów szpitala (moc znamionowa agregatów w kW, opcjonalne spalanie/paliwo, lista obwodów z poborem mocy w kW, priorytetem 1–3 i statusem `ON`/`OFF`).
-- `PROCEDURY_SIECIOWE.md` — lokalny dokument z ponumerowanymi sekcjami (`§1`, `§2`, `§3`...) określającymi zasady odciążania sieci i priorytety oddziałów.
-- `data/hospital_load_profile.csv` — przykładowy lokalny zbiór danych z profilami obciążenia (do użycia w symulatorze i opisu w `README.md`).
-- `simulator.py` *(Osoba 1)* — prosty skrypt działający w pętli (co 2s), czytający `grid_config.yaml`, wyliczający aktualny pobór mocy w kW (i opcjonalnie zużycie paliwa) oraz zapisujący stan do `telemetry.db` (SQLite). Musi mieć prostą flagę/przełącznik do wywołania awarii jednego agregatu na żywo podczas dema.
-- `tools.py` *(Osoba 2)* — czyste funkcje w Pythonie wywoływane przez agenta:
-  1. `get_telemetry()` — pobiera aktualny stan agregatów i obciążenia z `telemetry.db` oraz `grid_config.yaml` wraz z metadanymi źródła.
-  2. `calculate_power_balance()` — matematycznie oblicza deficyt mocy (kW), szacowany czas pracy i wskazuje konkretną kombinację obwodów o najniższym priorytecie do odcięcia, by przywrócić bezpieczny bilans.
-  3. `search_emergency_sop(query)` — wyszukuje i zwraca dokładny paragraf z `PROCEDURY_SIECIOWE.md`.
-  4. `prepare_grid_patch(circuits_to_disable)` — tworzy kopię zapasową `grid_config.yaml.bak`, zapisuje decyzję do logu audytowego `blackbox.jsonl` i przygotowuje zmianę konfiguracji do zatwierdzenia przez operatora.
-- `agent.py` *(Osoba 3)* — serwer ACP po `stdio` podpięty pod JetBrains IDE (wtyczka Air przez `~/.jetbrains/acp.json`), łączący lokalny model z Ollamy (np. `qwen2.5:7b` / `llama3.1:8b`) z narzędziami z `tools.py`, wyświetlający podgląd zmian (*diff*) i prośbę o zgodę operatora (`session/request_permission`).
-- `dashboard.py` *(Osoba 4)* — prosty podgląd stanu (np. Streamlit) czytający `telemetry.db` i `blackbox.jsonl`, pokazujący na żywo moc agregatów, obciążenie w kW, status krytycznych oddziałów i historię decyzji.
-- `README.md` *(Osoba 4)* — instrukcja uruchomienia offline, opis architektury, opis zbioru danych CSV oraz gotowy scenariusz 5-minutowego dema.
+ZASADY (bezwzględne):
+1. Nie podajesz żadnej liczby, której nie zwróciło narzędzie. Niczego nie liczysz w pamięci.
+2. Przy każdej liczbie i zaleceniu podajesz źródło w nawiasie, np. [źródło: calc_balance()] albo [PROCEDURY_SIECIOWE.md §3.1].
+3. Najpierw sprawdzasz stan (get_status), potem liczysz (calc_balance / propose_shedding / risk_until_delivery),
+   potem szukasz procedury (search_procedures), dopiero potem odpowiadasz.
+4. Obwodów z listy „wymaga_decyzji_lekarza” NIE odcinasz. Formułujesz dla lekarza dyżurnego krótkie pytanie.
+5. Odpowiedź: najpierw jedno zdanie sytuacji, potem plan i checklista przełączeń w rozdzielni, potem pytania do lekarza.
+6. Rejestr stanu rozdzielni (commit_switching) zmieniasz DOPIERO, gdy operator napisze, że przełączenia wykonał
+   („zrobione”, „wykonane”). Nigdy wcześniej.
+7. Odpowiadasz po polsku, krótko, w punktach. Operator działa pod presją czasu."""
 
----
+TOOL_SPECS = [
+    ("get_status", "Aktualny stan: paliwo, agregaty (obciążenie %, spalanie), pacjenci, obciążenie pięter, czas do końca paliwa.", {}),
+    ("calc_balance", "Bilans mocy i czas pracy na paliwie dla wariantu z odciętymi obwodami.",
+     {"off_circuits": {"type": "array", "items": {"type": "string"}, "description": "ID obwodów do odcięcia, np. P0-PRALNIA"}}),
+    ("propose_shedding", "Dobór obwodów do odcięcia wg priorytetów, z checklistą do rozdzielni i pytaniami do lekarza.",
+     {"target_runtime_h": {"type": "number", "description": "Ile godzin musi wystarczyć paliwo (domyślnie do dostawy)"}}),
+    ("risk_until_delivery", "Monte Carlo: szansa (%), że paliwa starczy do dostawy, dla wariantu z odciętymi obwodami.",
+     {"off_circuits": {"type": "array", "items": {"type": "string"}}}),
+    ("propose_restore", "Po dostawie paliwa: które obwody można z powrotem załączyć.",
+     {"fuel_added_l": {"type": "number", "description": "Ile litrów paliwa dowieziono"}}),
+    ("search_procedures", "Szuka paragrafu w procedurach zasilania awaryjnego szpitala. Zwraca numer § i treść.",
+     {"query": {"type": "string"}}),
+    ("commit_switching", "Zapisuje w rejestrze stanu rozdzielni przełączenia, które operator JUŻ wykonał. Wymaga zgody w IDE.",
+     {"circuit_ids": {"type": "array", "items": {"type": "string"}},
+      "state": {"type": "string", "enum": ["ON", "OFF"]},
+      "reason": {"type": "string"}}),
+]
 
-# ZADANIE NA TERAZ (ETAP 1)
-Potwierdź krótko zrozumienie założeń i od razu wygeneruj kompletne pliki startowe dla **Etapu 1**:
-1. `requirements.txt`
-2. `grid_config.yaml` (uwzględniający zarówno scenariusz awarii agregatu / bilansu mocy w kW, jak i opcjonalny parametr paliwa)
-3. `PROCEDURY_SIECIOWE.md`
-4. `simulator.py` (z prostym sposobem na zasymulowanie awarii agregatu podczas prezentacji)
-oraz podaj dokładne komendy, jak odpalić i przetestować Etap 1 w terminalu.
-"""
+OLLAMA_TOOLS = [{
+    "type": "function",
+    "function": {"name": n, "description": d,
+                 "parameters": {"type": "object", "properties": p,
+                                "required": [k for k in p if n in ("search_procedures", "commit_switching", "propose_restore")]}},
+} for n, d, p in TOOL_SPECS]
+
+TOOL_KIND = {"get_status": "read", "search_procedures": "search", "commit_switching": "edit"}
+
+
+async def llm_chat(messages: list[dict]) -> dict:
+    """Jedno wywołanie lokalnego modelu. Wydzielone, żeby test mógł je podmienić."""
+    from ollama import AsyncClient
+    resp = await AsyncClient().chat(model=MODEL, messages=messages, tools=OLLAMA_TOOLS, think=False,
+                                    options={"temperature": 0.1})
+    msg = resp.message
+    calls = [{"name": c.function.name, "arguments": dict(c.function.arguments or {})} for c in (msg.tool_calls or [])]
+    return {"content": msg.content or "", "tool_calls": calls}
+
+
+def text(t: str) -> TextContentBlock:
+    return TextContentBlock(type="text", text=t)
+
+
+class WyspaAgent:
+    def __init__(self) -> None:
+        self.conn: Any = None
+        self.sessions: dict[str, list[dict]] = {}
+
+    def on_connect(self, conn) -> None:
+        self.conn = conn
+
+    async def initialize(self, protocol_version: int, client_capabilities=None, client_info=None, **kw):
+        return InitializeResponse(protocol_version=PROTOCOL_VERSION, agent_capabilities=AgentCapabilities(),
+                                  agent_info=Implementation(name="wyspa-energetyczna", title="Wyspa Energetyczna",
+                                                            version="0.1.0"))
+
+    async def new_session(self, cwd: str, **kw):
+        sid = uuid.uuid4().hex
+        self.sessions[sid] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        return NewSessionResponse(session_id=sid)
+
+    async def cancel(self, session_id: str, **kw) -> None:
+        pass
+
+    async def say(self, sid: str, t: str) -> None:
+        await self.conn.session_update(session_id=sid, update=AgentMessageChunk(session_update="agent_message_chunk",
+                                                                                content=text(t)))
+
+    async def prompt(self, session_id: str, prompt: list, **kw):
+        history = self.sessions.setdefault(session_id, [{"role": "system", "content": SYSTEM_PROMPT}])
+        user_text = "\n".join(getattr(b, "text", "") for b in prompt)
+        history.append({"role": "user", "content": user_text})
+        tools.log_blackbox("wiadomosc_operatora", {"tekst": user_text})
+
+        for _ in range(MAX_STEPS):
+            try:
+                reply = await llm_chat(history)
+            except Exception as e:  # brak Ollamy, brak modelu itp.
+                await self.say(session_id, f"Błąd lokalnego modelu ({MODEL}): {e}. Czy działa `ollama serve`?")
+                return PromptResponse(stop_reason="end_turn")
+            history.append({"role": "assistant", "content": reply["content"],
+                            "tool_calls": [{"function": c} for c in reply["tool_calls"]]})
+            if not reply["tool_calls"]:
+                await self.say(session_id, reply["content"])
+                tools.log_blackbox("odpowiedz_agenta", {"tekst": reply["content"]})
+                return PromptResponse(stop_reason="end_turn")
+            for call in reply["tool_calls"]:
+                result = await self.run_tool(session_id, call["name"], call["arguments"])
+                history.append({"role": "tool", "tool_name": call["name"],
+                                "content": json.dumps(result, ensure_ascii=False)})
+        await self.say(session_id, "Przerwano: za dużo kroków narzędzi. Spróbuj zadać pytanie prościej.")
+        return PromptResponse(stop_reason="max_turn_requests")
+
+    async def run_tool(self, sid: str, name: str, args: dict) -> dict:
+        call_id = uuid.uuid4().hex[:8]
+        await self.conn.session_update(session_id=sid, update=ToolCallStart(
+            session_update="tool_call", tool_call_id=call_id, title=f"{name}({json.dumps(args, ensure_ascii=False)})",
+            kind=TOOL_KIND.get(name, "think"), status="in_progress", raw_input=args))
+        try:
+            if name == "commit_switching":
+                result = await self.commit_switching(sid, call_id, **args)
+            else:
+                result = getattr(tools, name)(**args)
+            status = "completed"
+        except Exception as e:
+            result, status = {"blad": str(e)}, "failed"
+        tools.log_blackbox("narzedzie", {"nazwa": name, "argumenty": args, "wynik": result})
+        await self.conn.session_update(session_id=sid, update=ToolCallProgress(
+            session_update="tool_call_update", tool_call_id=call_id, status=status,
+            content=[ContentToolCallContent(type="content", content=text(
+                "```json\n" + json.dumps(result, ensure_ascii=False, indent=1)[:3000] + "\n```"))]))
+        return result
+
+    async def commit_switching(self, sid: str, call_id: str, circuit_ids: list[str], state: str,
+                               reason: str = "") -> dict:
+        path, old, new = tools.build_state_change(circuit_ids, state)
+        resp = await self.conn.request_permission(
+            session_id=sid,
+            tool_call=ToolCallUpdate(
+                tool_call_id=call_id, title=f"Zapis stanu rozdzielni: {', '.join(circuit_ids)} → {state}",
+                kind="edit", status="pending", locations=[ToolCallLocation(path=path)],
+                content=[FileEditToolCallContent(type="diff", path=path, old_text=old, new_text=new)]),
+            options=[PermissionOption(option_id="approve", name="Zatwierdź", kind="allow_once"),
+                     PermissionOption(option_id="reject", name="Odrzuć", kind="reject_once")])
+        if isinstance(resp.outcome, AllowedOutcome) and resp.outcome.option_id == "approve":
+            return tools.apply_state_change(new, reason, circuit_ids, state)
+        tools.log_blackbox("odrzucono_zmiane", {"obwody": circuit_ids, "stan": state})
+        return {"zapisano": False, "powod": "operator odrzucił zmianę"}
+
+
+async def main() -> None:
+    await acp.run_agent(WyspaAgent())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
