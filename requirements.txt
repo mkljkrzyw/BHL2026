@@ -1,5 +1,18 @@
-agent-client-protocol>=1.1
-ollama>=0.6
-pyyaml>=6
-numpy>=2
-streamlit>=1.40
+# Wyspa Energetyczna: zależności Pythona (3.12).
+# Instalacja: setup.ps1 (Windows) albo setup.sh (macOS/Linux), patrz README.
+# Wersje sprawdzone test_smoke.py 5.12.2026. Górne granice chronią przed zmianą API w nowej wersji głównej.
+
+# agent.py: serwer ACP po stdio dla JetBrains IDE (Air). API zmienia się między wersjami, dlatego wersja dokładna.
+agent-client-protocol==1.1.0
+
+# agent.py: klient lokalnego modelu (sam program Ollama instaluje się osobno, ollama.com)
+ollama>=0.6.5,<0.7
+
+# tools.py: odczyt grid_config.yaml
+pyyaml>=6.0,<7
+
+# tools.py, montecarlo.py: krzywa spalania, losowania Monte Carlo
+numpy>=2.0,<3
+
+# dashboard.py: panel „co jeśli”
+streamlit>=1.40,<2

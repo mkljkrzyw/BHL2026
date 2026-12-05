@@ -1,7 +1,8 @@
 """Panel „co jeśli” (Streamlit): suwaki zmieniają scenariusz symulatora, wyniki liczą narzędzia z tools.py.
 
 Suwaki NIE uruchamiają modelu językowego — tylko obliczenia (milisekundy CPU). LLM działa na żądanie w IDE.
-Uruchom:  .venv/bin/streamlit run dashboard.py
+Uruchom:  .venv/bin/streamlit run dashboard.py          (macOS/Linux)
+          .venv/Scripts/streamlit.exe run dashboard.py   (Windows)
 """
 import json
 

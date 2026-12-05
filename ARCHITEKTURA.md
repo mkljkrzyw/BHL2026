@@ -39,7 +39,9 @@ dashboard.py ──► tools.py + telemetry.db (suwaki „co jeśli”, bez LLM)
 | `PROCEDURY_SIECIOWE.md` | Procedury z numerami §1.1… | `tools.search_procedures` |
 | `test_smoke.py` | Test bez Ollamy i bez IDE | uruchamiany ręcznie |
 | `acp.json.example` | Wzór `~/.jetbrains/acp.json` | człowiek |
-| `requirements.txt` | Zależności Pythona | `uv pip install -r` |
+| `requirements.txt` | Zależności Pythona (wersje sprawdzone testem) | `setup.ps1`, `setup.sh` |
+| `setup.ps1`, `setup.sh` | Tworzą `.venv`, instalują pakiety, wypisują wpis do `acp.json` | człowiek |
+| `pyrightconfig.json` | Wskazuje edytorowi `.venv` | Pylance / Pyright |
 | `docs/research/` | Raporty ze źródłami do slajdów i README | ludzie |
 
 Pliki generowane (w `.gitignore`): `telemetry.db`, `blackbox.jsonl`, `backups/`, `.venv/`.
@@ -168,12 +170,16 @@ Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`,
 ## 7. Uruchamianie i testy
 
 ```bash
-uv venv -p 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
+bash setup.sh                     # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv/bin/python simulator.py reset && .venv/bin/python simulator.py wypadek
 .venv/bin/python test_smoke.py
 .venv/bin/streamlit run dashboard.py
 ollama pull qwen3:14b
 ```
+
+Na Windows zamiast `.venv/bin/python` jest `.venv\Scripts\python.exe` (i `.venv\Scripts\streamlit.exe`).
+
+Pliki czytamy i zapisujemy zawsze z `encoding="utf-8"`. Bez tego Windows używa cp1250 i polskie znaki w `grid_config.yaml` psują odczyt.
 
 `test_smoke.py` sprawdza trzy rzeczy:
 - narzędzia na scenariuszu wypadku;

@@ -50,16 +50,27 @@ JetBrains IDE (Air)  ◄── ACP / stdio ──►  agent.py ──► Ollama 
 
 ## Uruchomienie
 
-```bash
-uv venv -p 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
-ollama pull qwen3:14b
-.venv/bin/python simulator.py reset
-.venv/bin/python test_smoke.py          # test bez Ollamy i bez IDE
+Wymagania: Python 3.12, zalecany [uv](https://docs.astral.sh/uv/) (bez niego skrypt użyje `venv` i `pip`). Skrypt tworzy `.venv`, instaluje `requirements.txt`, sprawdza importy i wypisuje gotowy wpis do `acp.json` z Twoimi ścieżkami.
+
+**Windows (PowerShell):**
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Test   # -Test uruchamia też test_smoke.py
+.venv\Scripts\python.exe simulator.py reset
+.venv\Scripts\streamlit.exe run dashboard.py
 ```
 
-Podłączenie do JetBrains IDE: skopiuj `acp.json.example` do `~/.jetbrains/acp.json`, wpisz absolutne ścieżki i wybierz agenta „Wyspa Energetyczna” w Air.
+**macOS / Linux:**
+```bash
+bash setup.sh --test
+.venv/bin/python simulator.py reset
+.venv/bin/streamlit run dashboard.py
+```
 
-Panel: `.venv/bin/streamlit run dashboard.py`.
+`test_smoke.py` działa bez Ollamy i bez IDE. Agent z prawdziwym modelem potrzebuje [Ollamy](https://ollama.com/download) (osobna instalacja) i `ollama pull qwen3:14b`.
+
+Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i wybierz agenta „Wyspa Energetyczna” w Air. Na Windows `command` wskazuje `.venv\Scripts\python.exe`.
+
+Edytor: PyCharm i VS Code same wykrywają `.venv` w katalogu repo. `pyrightconfig.json` wskazuje go też Pylance/Pyright.
 
 ## Scenariusz demo
 
