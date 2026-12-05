@@ -1,0 +1,90 @@
+"""Test dymny bez Ollamy i bez IDE: narzędzia + przebieg agenta ze skryptowanym modelem + handshake ACP po stdio.
+
+Uruchom:  .venv/bin/python test_smoke.py
+"""
+import asyncio
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import agent
+import simulator
+import tools
+
+BASE = Path(__file__).resolve().parent
+
+
+class FakeConn:
+    """Udaje IDE: zbiera aktualizacje sesji i zatwierdza prośby o zgodę."""
+    def __init__(self):
+        self.updates, self.permissions = [], []
+
+    async def session_update(self, session_id, update, **kw):
+        self.updates.append(update)
+
+    async def request_permission(self, session_id, tool_call, options, **kw):
+        from acp.schema import AllowedOutcome, RequestPermissionResponse
+        self.permissions.append(tool_call)
+        return RequestPermissionResponse(outcome=AllowedOutcome(outcome="selected", option_id="approve"))
+
+
+SCRIPT = [  # odpowiedzi „modelu” po kolei
+    {"content": "", "tool_calls": [{"name": "get_status", "arguments": {}}]},
+    {"content": "", "tool_calls": [{"name": "propose_shedding", "arguments": {}}]},
+    {"content": "", "tool_calls": [{"name": "search_procedures", "arguments": {"query": "nagły wzrost obciążenia pacjentów"}}]},
+    {"content": "Plan gotowy [źródło: propose_shedding()].", "tool_calls": []},
+    {"content": "", "tool_calls": [{"name": "commit_switching", "arguments": {
+        "circuit_ids": ["P0-PRALNIA"], "state": "OFF", "reason": "test"}}]},
+    {"content": "Zapisano.", "tool_calls": []},
+]
+
+
+async def scripted_llm(messages):
+    return SCRIPT.pop(0)
+
+
+def test_agent_flow():
+    backup = BASE / "grid_config.yaml.testbak"
+    shutil.copy2(BASE / "grid_config.yaml", backup)
+    try:
+        agent.llm_chat = scripted_llm
+        a, conn = agent.WyspaAgent(), FakeConn()
+        a.on_connect(conn)
+
+        async def go():
+            sid = (await a.new_session(cwd=str(BASE))).session_id
+            r1 = await a.prompt(sid, [agent.text("Wypadek masowy, przyjmujemy 20 osób. Co odciąć?")])
+            r2 = await a.prompt(sid, [agent.text("Zrobione, pralnia wyłączona.")])
+            return r1, r2
+        r1, r2 = asyncio.run(go())
+        assert r1.stop_reason == "end_turn" and r2.stop_reason == "end_turn"
+        assert len(conn.permissions) == 1, "commit_switching musi poprosić o zgodę"
+        diff = conn.permissions[0].content[0]
+        assert "stan: OFF" in diff.new_text and diff.type == "diff"
+        assert "P0-PRALNIA" in (BASE / "grid_config.yaml").read_text()
+        print(f"OK agent: {len(conn.updates)} aktualizacji sesji, 1 prośba o zgodę z diffem")
+    finally:
+        shutil.move(backup, BASE / "grid_config.yaml")
+
+
+def test_stdio_handshake():
+    p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True)
+    req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}
+    p.stdin.write(json.dumps(req) + "\n")
+    p.stdin.flush()
+    line = p.stdout.readline()
+    p.kill()
+    resp = json.loads(line)
+    assert resp["result"]["agentInfo"]["name"] == "wyspa-energetyczna", resp
+    print("OK ACP stdio: initialize ->", resp["result"]["agentInfo"]["title"])
+
+
+if __name__ == "__main__":
+    simulator.reset()
+    simulator.event("wypadek")
+    print("czas do końca paliwa:", tools.get_status()["czas_do_konca_paliwa_h"], "h")
+    test_agent_flow()
+    test_stdio_handshake()

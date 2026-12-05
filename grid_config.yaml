@@ -1,0 +1,72 @@
+# Wyspa Energetyczna — konfiguracja zasilania awaryjnego szpitala (DANE PRZYKŁADOWE, SYNTETYCZNE)
+#
+# Ten plik to cyfrowy rejestr stanu rozdzielni. Agent czyta go przez narzędzia (tools.py)
+# i zmienia WYŁĄCZNIE pole `stan` obwodów, zawsze przez diff + zgodę operatora w IDE.
+# Prąd fizycznie przełącza człowiek w rozdzielni; ten plik zapisuje to, co już zrobiono.
+#
+# Priorytety (3 poziomy, Q15):
+#   1 = nie odcinać (OIOM, tlen, SOR, blok pilny, bank krwi, pompy wody)
+#   2 = tylko po decyzji lekarza (dializa, sterylizacja, lodówki z lekami, kuchnia)
+#   3 = odcinać najpierw (pralnia, klimatyzacja, windy, zabiegi planowe)
+# `waga` rozstrzyga kolejność wewnątrz poziomu (niższa waga = odcinany wcześniej).
+
+szpital:
+  nazwa: "Szpital Przykładowy (dane syntetyczne)"
+  bezpieczne_obciazenie_agregatu_pct: 80   # cel; powyżej ryzyko przegrzania
+  minimalne_obciazenie_agregatu_pct: 30    # poniżej ryzyko „wet stacking” (sprawdzić w DTR producenta)
+
+agregaty:
+  - id: A
+    nazwa: "Agregat A 500 kVA"
+    moc_kw: 400
+    sprawny: true
+    # Spalanie [l/h] przy % obciążenia. UZUPEŁNIĆ z prawdziwej karty katalogowej producenta
+    # (podać źródło w README). Wartości poniżej są orientacyjne.
+    spalanie_l_h: {25: 34, 50: 58, 75: 82, 100: 108}
+  - id: B
+    nazwa: "Agregat B 500 kVA"
+    moc_kw: 400
+    sprawny: true
+    spalanie_l_h: {25: 34, 50: 58, 75: 82, 100: 108}
+
+paliwo:
+  zbiornik_l: 4000           # pojemność
+  # stan bieżący paliwa trzyma symulator w telemetry.db (czujnik poziomu / ręczny wpis)
+
+# Przyrost mocy na pacjenta (kW) — UZUPEŁNIĆ ze specyfikacji urządzeń (respirator, monitor, pompy).
+obciazenie_na_pacjenta_kw:
+  OIOM: 1.2
+  SOR: 0.4
+  blok_operacyjny_sala: 8.0
+
+pietra:
+  - pietro: 0
+    rozdzielnia: RG-0
+    obwody:
+      - {id: P0-SOR,     nazwa: "SOR — stanowiska",            oddzial: SOR,       kw: 45, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.1, stan: ON}
+      - {id: P0-POMPY,   nazwa: "Pompy wody i hydrofornia",    oddzial: technika,  kw: 30, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.2, stan: ON}
+      - {id: P0-KUCHNIA, nazwa: "Kuchnia szpitalna",           oddzial: kuchnia,   kw: 40, priorytet: 2, waga: 4,  decyzja_lekarza: true,  wylacznik: Q0.3, stan: ON}
+      - {id: P0-PRALNIA, nazwa: "Pralnia",                      oddzial: pralnia,   kw: 35, priorytet: 3, waga: 1,  decyzja_lekarza: false, wylacznik: Q0.4, stan: ON}
+      - {id: P0-WINDY,   nazwa: "Windy osobowe (bez łóżkowej)", oddzial: technika,  kw: 25, priorytet: 3, waga: 3,  decyzja_lekarza: false, wylacznik: Q0.5, stan: ON}
+  - pietro: 1
+    rozdzielnia: RG-1
+    obwody:
+      - {id: P1-OIOM,    nazwa: "OIOM — stanowiska 1–8",        oddzial: OIOM,      kw: 30, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.1, stan: ON}
+      - {id: P1-TLEN,    nazwa: "Stacja tlenu / koncentratory", oddzial: technika,  kw: 15, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.2, stan: ON}
+      - {id: P1-KREW,    nazwa: "Bank krwi — chłodziarki",      oddzial: laboratorium, kw: 6, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.3, stan: ON}
+      - {id: P1-KLIMA,   nazwa: "Klimatyzacja korytarzy p.1",   oddzial: technika,  kw: 28, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q1.4, stan: ON}
+  - pietro: 2
+    rozdzielnia: RG-2
+    obwody:
+      - {id: P2-BLOK,    nazwa: "Blok operacyjny — sale pilne",  oddzial: blok,     kw: 40, priorytet: 1, waga: 9,  decyzja_lekarza: false, wylacznik: Q2.1, stan: ON}
+      - {id: P2-PLANOWE, nazwa: "Blok — sale zabiegów planowych", oddzial: blok,    kw: 32, priorytet: 3, waga: 5,  decyzja_lekarza: true,  wylacznik: Q2.2, stan: ON}
+      - {id: P2-STERYL,  nazwa: "Sterylizatornia",               oddzial: sterylizacja, kw: 38, priorytet: 2, waga: 5, decyzja_lekarza: true, wylacznik: Q2.3, stan: ON}
+      - {id: P2-KLIMA,   nazwa: "Klimatyzacja korytarzy p.2",    oddzial: technika, kw: 26, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q2.4, stan: ON}
+  - pietro: 3
+    rozdzielnia: RG-3
+    obwody:
+      - {id: P3-DIALIZA, nazwa: "Stacja dializ",                 oddzial: nefrologia, kw: 24, priorytet: 2, waga: 6, decyzja_lekarza: true, wylacznik: Q3.1, stan: ON}
+      - {id: P3-LEKI,    nazwa: "Apteka — lodówki z lekami",     oddzial: apteka,   kw: 5,  priorytet: 2, waga: 7,  decyzja_lekarza: true,  wylacznik: Q3.2, stan: ON}
+      - {id: P3-REZON,   nazwa: "Rezonans magnetyczny",          oddzial: diagnostyka, kw: 45, priorytet: 3, waga: 4, decyzja_lekarza: false, wylacznik: Q3.3, stan: ON}
+      - {id: P3-ODDZ,    nazwa: "Oddziały ogólne — oświetlenie i gniazda", oddzial: interna, kw: 35, priorytet: 2, waga: 5, decyzja_lekarza: true, wylacznik: Q3.4, stan: ON}
+      - {id: P3-KLIMA,   nazwa: "Klimatyzacja korytarzy p.3",    oddzial: technika, kw: 24, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q3.5, stan: ON}
