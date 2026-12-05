@@ -79,3 +79,7 @@ Commit i push robi człowiek.
 - `print()` tylko w `simulator.py` i `dashboard.py`. W pozostałych modułach logi przez `logging` na stderr.
 - Obliczenia (moc, paliwo, ryzyko) liczą funkcje w `tools.py`. Model językowy tylko wybiera narzędzia i opisuje wyniki.
 - Fakty i liczby w dokumentach mają źródło. Liczbę bez źródła oznaczasz „do potwierdzenia”.
+
+## Commity i pull requesty
+
+Commit message i opis PR mówią wyłącznie o zmianie w kodzie. Autorem jest człowiek, który commituje. Nigdy nie dopisujesz stopek o udziale AI: `Co-Authored-By: <model>`, „Generated with …”, „🤖 …” ani żadnego innego oznaczenia współautorstwa asystenta. Dotyczy to każdego modelu i narzędzia.
