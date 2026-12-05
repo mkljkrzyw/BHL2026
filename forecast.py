@@ -27,7 +27,7 @@ def hourly_profile() -> tuple[float, ...]:
     if not PROFILE.exists():
         return tuple(_FALLBACK)
     sums, counts = [0.0] * 24, [0] * 24
-    with PROFILE.open(newline="") as f:
+    with PROFILE.open(newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             h = int(float(row["hour"])) % 24
             sums[h] += float(row["load_kw"])

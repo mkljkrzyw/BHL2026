@@ -1,6 +1,7 @@
 """Test dymny bez Ollamy i bez IDE: narzędzia + przebieg agenta ze skryptowanym modelem + handshake ACP po stdio.
 
-Uruchom:  .venv/bin/python test_smoke.py
+Uruchom:  .venv/bin/python test_smoke.py          (macOS/Linux)
+          .venv/Scripts/python.exe test_smoke.py   (Windows)
 """
 import asyncio
 import json
@@ -63,7 +64,7 @@ def test_agent_flow():
         assert len(conn.permissions) == 1, "commit_switching musi poprosić o zgodę"
         diff = conn.permissions[0].content[0]
         assert "stan: OFF" in diff.new_text and diff.type == "diff"
-        assert "P0-PRALNIA" in (BASE / "grid_config.yaml").read_text()
+        assert "P0-PRALNIA" in (BASE / "grid_config.yaml").read_text(encoding="utf-8")
         print(f"OK agent: {len(conn.updates)} aktualizacji sesji, 1 prośba o zgodę z diffem")
     finally:
         shutil.move(backup, BASE / "grid_config.yaml")
@@ -71,7 +72,7 @@ def test_agent_flow():
 
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                         stderr=subprocess.DEVNULL, text=True)
+                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
     req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}
     p.stdin.write(json.dumps(req) + "\n")
     p.stdin.flush()
