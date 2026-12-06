@@ -75,7 +75,7 @@ TOOL_SPECS = [
     ("commit_switching", "Zapisuje w rejestrze stanu rozdzielni przełączenia, które operator JUŻ wykonał. Wymaga zgody w IDE.",
      {"circuit_ids": {"type": "array", "items": {"type": "string"}},
       "state": {"type": "string", "enum": ["ON", "OFF"]}}),
-    ("set_patients", "Zapisuje liczbę poszkodowanych, którą operator podał w wiadomości (stan teraz). Podaj tylko te liczby, które operator wymienił.",
+    ("set_patients", "Zapisuje liczbę poszkodowanych, którą operator podał w wiadomości. Podaj tylko te liczby, które operator wymienił, dokładnie tak jak je napisał: niczego nie dodawaj ani nie odejmuj (sumuje kod).",
      {"oiom": {"type": "integer", "description": "Pacjenci na OIOM (dokładnie tyle, ile podał operator)"},
       "sor": {"type": "integer", "description": "Pacjenci na SOR (dokładnie tyle, ile podał operator)"},
       "sale": {"type": "integer", "description": "Sale operacyjne w użyciu (dokładnie tyle, ile podał operator)"}}),
@@ -130,6 +130,65 @@ zapytać.
 - Bez wstępu, nagłówka i podsumowania. Nie przepisuj checklisty ani nazw kluczy JSON."""
 
 TOOL_KIND = {"get_status": "read", "search_procedures": "search", "commit_switching": "edit"}
+
+
+# ---------- liczby pacjentów: tryb dodaj/ustaw i sprawdzenie, czy liczby modelu pasują do zdania operatora ----------
+
+_USTAW = re.compile(r"łącznie|razem|w sumie|ustaw|zamiast|jednak|od nowa|od zera|teraz mamy|wszystkich", re.I)
+_SLOWA = {"zero": 0, "jeden": 1, "jedna": 1, "jedną": 1, "jedno": 1, "dwa": 2, "dwie": 2, "dwóch": 2, "dwoje": 2,
+          "trzy": 3, "trzech": 3, "cztery": 4, "czterech": 4, "pięć": 5, "pięciu": 5, "sześć": 6, "sześciu": 6,
+          "siedem": 7, "siedmiu": 7, "osiem": 8, "ośmiu": 8, "dziewięć": 9, "dziewięciu": 9, "dziesięć": 10, "dziesięciu": 10}
+_DZIAL = {"oiom": "oiom\\w*", "sor": "sor\\w*", "sale": "sal\\w*|blok\\w*"}
+_NAZWA = {"oiom": "OIOM", "sor": "SOR", "sale": "sale"}
+
+
+def tryb_z_tekstu(t: str) -> str:
+    """Domyślnie liczby się DODAJĄ do obecnych (kto jeszcze przyjechał). Ustawia tylko wyraźne „łącznie”, „razem”,
+    „jednak”, „ustaw”, „od zera”: bez takiej furtki literówki nie dałoby się poprawić.
+    Decyduje kod ze zdania operatora, nie model (14B myli sumę z nadpisaniem)."""
+    return "ustaw" if _USTAW.search(t) else "dodaj"
+
+
+def _liczby_w_tekscie(t: str) -> set[int]:
+    return {int(x) for x in re.findall(r"\d+", t)} | {_SLOWA[w] for w in re.findall(r"[a-ząćęłńóśźż]+", t.lower()) if w in _SLOWA}
+
+
+def _liczba_przy_dziale(t: str, arg: str) -> int | None:
+    """Liczba stojąca przy nazwie oddziału: „8 na OIOM”, „2 sale”, „OIOM: 8”. Nie znaleziono = None."""
+    k = _DZIAL[arg]
+    m = re.search(rf"(\d+)\s+(?:[^\d\s]+\s+){{0,2}}(?:{k})\b", t, re.I) or re.search(rf"(?:{k})\b[:\s=]*(\d+)", t, re.I)
+    return int(m.group(1)) if m else None
+
+
+def sprawdz_pacjentow(tekst: str, args: dict, sc: dict, tryb: str) -> dict:
+    """Każda liczba od modelu musi być w zdaniu operatora, i przy swoim oddziale. Inaczej ValueError („Nie przyjęto”).
+    W trybie dodaj: gdy model sam zsumował (obecne + liczba ze zdania), kod zamienia to z powrotem na samą liczbę ze zdania."""
+    args, w_tekscie = dict(args), _liczby_w_tekscie(tekst)
+    for arg, klucz in (("oiom", "pacjenci_OIOM"), ("sor", "pacjenci_SOR"), ("sale", "sale_blok")):
+        v = args.get(arg)
+        try:
+            n = float(v)
+        except (TypeError, ValueError):
+            continue                                     # nie-liczbę zgłosi tools.set_patients
+        if v is None or isinstance(v, bool) or n != int(n):
+            continue
+        n = int(n)
+        if n < 0:
+            continue                                     # ujemne zgłosi tools.set_patients („jest ujemne”)
+        przy = _liczba_przy_dziale(tekst, arg)
+        dozwolone = {przy} if przy is not None else w_tekscie
+        if n in dozwolone:
+            continue
+        if przy is None and n == int(sc[klucz]):         # „reszta bez zmian”: model dopisał obecną wartość oddziału
+            del args[arg]                                # niewymienionego w zdaniu; to nie jest zmiana, więc pomijamy
+            continue
+        if tryb == "dodaj" and n - int(sc[klucz]) in dozwolone:
+            args[arg] = n - int(sc[klucz])
+            continue
+        podane = ", ".join(str(x) for x in sorted(dozwolone)) or "żadnej liczby"
+        raise ValueError(f"{_NAZWA[arg]}: liczba {n} nie pasuje do wiadomości operatora (w zdaniu: {podane}). "
+                         "Wpisz liczbę dokładnie tak, jak podałeś.")
+    return args
 
 
 async def llm_chat(messages: list[dict]) -> dict:
@@ -235,6 +294,10 @@ def final_text(name: str, r: dict) -> str:
         # liczby pacjentów: odrzucenie pokazuje kod; model nie dostaje szansy, żeby po cichu wpisać inną liczbę
         return f"**Nie przyjęto:** {r['blad']} Nic nie zmieniono.\n\n" if name == "set_patients" else ""
     if name == "set_patients":
+        if r.get("tryb") == "dodaj":
+            return "**Dodano do obecnych:** " + ", ".join(
+                f"{n} +{nowa - stara} (było {stara}, jest {nowa})" for n, (stara, nowa) in r["zmiany"].items()) \
+                + " [źródło: set_patients()]\n\n"
         return "**Przyjęto:** " + ", ".join(f"{n} {nowa} (było {stara})" for n, (stara, nowa) in r["zmiany"].items()) \
             + " [źródło: set_patients()]\n\n"
     if name not in ("propose_shedding", "propose_restore"):
@@ -287,7 +350,8 @@ def short_result(name: str, r: dict) -> dict:
 
 
 class WyspaAgent:
-    def __init__(self) -> None:
+    def __init__(self, zeruj_pacjentow: bool = False) -> None:
+        self.zeruj_pacjentow = zeruj_pacjentow  # tylko prawdziwy agent (main): nowy czat zaczyna od zera pacjentów
         self.conn: Any = None
         self.sessions: dict[str, list[dict]] = {}
 
@@ -301,6 +365,10 @@ class WyspaAgent:
 
     async def new_session(self, cwd: str, **kw):
         sid = uuid.uuid4().hex
+        if self.zeruj_pacjentow:  # liczby się dodają, więc nowy czat wraca do stanu bazowego z data/stan_bazowy.yaml
+            stan, klucze = tools.load_baseline()
+            tools.write_scenario(**{k: stan[k] for k in klucze})
+            tools.log_blackbox("nowa_sesja", {"przywrocono": {k: stan[k] for k in klucze}})
         self.sessions[sid] = [{"role": "system", "content": SYSTEM_PROMPT}]
         return NewSessionResponse(session_id=sid)
 
@@ -401,6 +469,12 @@ class WyspaAgent:
                 raise ValueError(f"Nieznane narzędzie: {name}. Dostępne: {', '.join(sorted(TOOL_NAMES))}")
             if name == "commit_switching":
                 result = await self.commit_switching(sid, call_id, **args)
+            elif name == "set_patients":
+                # tryb i sprawdzenie liczb robi kod ze zdania operatora; model nie decyduje, czy to suma czy nadpisanie
+                zdanie = next((m["content"] for m in reversed(self.sessions.get(sid, [])) if m["role"] == "user"), "")
+                tryb = tryb_z_tekstu(zdanie)
+                args = {**sprawdz_pacjentow(zdanie, args, tools.read_scenario(), tryb), "tryb": tryb}
+                result = tools.set_patients(**args)
             else:
                 result = getattr(tools, name)(**args)
             status = "completed"
@@ -448,7 +522,7 @@ class WyspaAgent:
 
 
 async def main() -> None:
-    await acp.run_agent(WyspaAgent())
+    await acp.run_agent(WyspaAgent(zeruj_pacjentow=True))
 
 
 if __name__ == "__main__":

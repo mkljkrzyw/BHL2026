@@ -302,8 +302,7 @@ def test_overload_shows_plan():
 
 def test_patients_from_message():
     """Liczby pacjentów z wiadomości idą do scenariusza i do obliczeń; kod pokazuje, co przyjął, i od razu plan."""
-    simulator.reset()
-    simulator.event("wypadek")  # 4 / 14 / 2
+    simulator.reset()  # 0 / 0 / 0
     try:
         script = [{"content": "", "tool_calls": [{"name": "set_patients", "arguments": {"oiom": 8, "sor": 30, "sale": 3}}]},
                   {"content": "ZMYŚLONY TEKST modelu", "tool_calls": []}]
@@ -311,24 +310,25 @@ def test_patients_from_message():
         sc = tools.read_scenario()
         assert (sc["pacjenci_OIOM"], sc["pacjenci_SOR"], sc["sale_blok"]) == (8, 30, 3), sc
         assert len(script) == 1 and "ZMYŚLONY" not in tekst, "potwierdzenie i plan pisze kod"
-        assert "OIOM 8 (było 4)" in tekst and "SOR 30 (było 14)" in tekst and "sale 3 (było 2)" in tekst, tekst
+        assert "OIOM +8 (było 0, jest 8)" in tekst and "SOR +30 (było 0, jest 30)" in tekst and "sale +3 (było 0, jest 3)" in tekst, tekst
         p = tools.propose_shedding()  # plan policzony już na nowych liczbach
         assert all(l in tekst for l in p["checklista_rozdzielnia"]), tekst
         assert str(tools.calc_balance([])["czas_do_konca_paliwa_h"]) in tekst
-        # tylko podane liczby się zmieniają
+        # „jednak” poprawia (ustawia), tylko podane liczby się zmieniają
         script = [{"content": "", "tool_calls": [{"name": "set_patients", "arguments": {"oiom": 5}}]},
                   {"content": "", "tool_calls": []}]
-        _tury(script, "Na OIOM mamy 5.")
+        _tury(script, "Na OIOM jednak 5.")
         sc = tools.read_scenario()
         assert (sc["pacjenci_OIOM"], sc["pacjenci_SOR"], sc["sale_blok"]) == (5, 30, 3), sc
         # dowolna liczba >= 0 jest przyjmowana (panel ma suwaki 0–10/0–40/0–4, agent nie ma tego limitu)
         _tury([{"content": "", "tool_calls": [{"name": "set_patients", "arguments": {"oiom": 36, "sor": 100, "sale": 6}}]}],
-              "36 na OIOM, 100 na SOR, 6 sal.")
+              "Łącznie 36 na OIOM, 100 na SOR, 6 sal.")
         sc = tools.read_scenario()
         assert (sc["pacjenci_OIOM"], sc["pacjenci_SOR"], sc["sale_blok"]) == (36, 100, 6), sc
         _tury([{"content": "", "tool_calls": [{"name": "set_patients", "arguments": {"oiom": 5, "sor": 30, "sale": 3}}]}],
-              "Wracamy do 5/30/3.")
+              "Wracamy łącznie do 5/30/3.")
         sc = tools.read_scenario()
+        assert (sc["pacjenci_OIOM"], sc["pacjenci_SOR"], sc["sale_blok"]) == (5, 30, 3), sc
         # ujemne, ułamkowe i nie-liczby nic nie zapisują; kod sam pisze „Nie przyjęto” i kończy turę (model nie zgaduje)
         for zle in ({"oiom": -1}, {"sor": -1}, {"sale": 2.5}, {"oiom": "dużo"}):
             script = [{"content": "", "tool_calls": [{"name": "set_patients", "arguments": zle}]},
@@ -342,7 +342,6 @@ def test_patients_from_message():
         simulator.event("wypadek")
     print("OK pacjenci z wiadomości: scenariusz zmieniony, potwierdzenie i plan z kodu, zakresy jak w panelu")
 
-
 def test_impossible():
     """Gdy po odcięciu wszystkich obwodów pr. 2 i 3 agregaty i tak nie uniosą obciążenia, kod mówi wprost, że się nie da."""
     simulator.reset()
@@ -351,7 +350,7 @@ def test_impossible():
         assert tools.propose_shedding()["niewykonalne"] is None, "scenariusz demo jest wykonalny"
         script = [{"content": "", "tool_calls": [{"name": "set_patients", "arguments": {"oiom": 4000}}]},
                   {"content": "ZMYŚLONY PLAN", "tool_calls": []}]
-        (tekst,), _, _ = _tury(script, "Przyjmujemy 4000 na OIOM.")
+        (tekst,), _, _ = _tury(script, "Łącznie 4000 na OIOM.")
         assert len(script) == 1 and "ZMYŚLONY" not in tekst, "werdykt pisze kod"
         assert "Nie da się" in tekst and "brakuje" in tekst, tekst
         assert "WYŁĄCZ" not in tekst, "bez checklisty: odcinanie nic nie pomoże"
@@ -489,7 +488,7 @@ def test_wnioski_po_werdykcie_nie_da_sie():
             n = tools.propose_shedding()["niewykonalne"]
             return (f"- Brakuje {n['brakuje_kw']} kW w szczycie, więc agregaty się wyłączą.\n"
                     f"- Następny krok: powiadom lekarza dyżurnego.")
-        (tekst,), a, _ = _tury(script, "Przyjmujemy 4000 na OIOM.", wnioski=[wnioski])
+        (tekst,), a, _ = _tury(script, "Łącznie 4000 na OIOM.", wnioski=[wnioski])
         ch = a.conn.chunks()
         assert len(ch) == 2 and "Nie da się" in ch[0] and ch[1].startswith("**Wnioski**"), ch
         wejscie = json.dumps(agent.llm_wnioski.wywolania[0], ensure_ascii=False)
@@ -521,6 +520,107 @@ def test_walidator_liczb():
     print("OK walidator liczb")
 
 
+def test_patients_add_and_verify():
+    """Domyślnie „przyjmujemy X” DODAJE do obecnych; „łącznie/jednak/ustaw” ustawia. Liczby od modelu muszą pasować do zdania."""
+    simulator.reset()  # 0 / 0 / 0
+    pac = lambda: tuple(tools.read_scenario()[k] for k in ("pacjenci_OIOM", "pacjenci_SOR", "sale_blok"))
+    call = lambda args: [{"content": "", "tool_calls": [{"name": "set_patients", "arguments": args}]}]
+    try:
+        for z in ("Przyjmujemy 8 na OIOM", "Dojechało jeszcze 5 na OIOM", "Mamy 8 na OIOM"):
+            assert agent.tryb_z_tekstu(z) == "dodaj", z
+        for z in ("Mamy łącznie 8 na OIOM", "Na OIOM jednak 5", "Ustaw 5 na OIOM", "Od zera 8 na OIOM", "Razem jest 8 na OIOM"):
+            assert agent.tryb_z_tekstu(z) == "ustaw", z
+        # dodawanie: 0 + 4, potem + 5; kod liczy sumę i pokazuje ją wprost
+        (t,), _, _ = _tury(call({"oiom": 4}), "Przyjmujemy 4 na OIOM.")
+        assert pac() == (4, 0, 0) and "Dodano do obecnych" in t and "OIOM +4 (było 0, jest 4)" in t, (pac(), t)
+        (t,), _, _ = _tury(call({"oiom": 5}), "Przyjmujemy 5 na OIOM.")
+        assert pac() == (9, 0, 0) and "OIOM +5 (było 4, jest 9)" in t, (pac(), t)
+        # model sam zsumował (9 + 5 = 14): kod poprawia na dodatek 5, a nie liczy 9 + 14
+        (t,), _, _ = _tury(call({"oiom": 14}), "Dojechało jeszcze 5 na OIOM.")
+        assert pac() == (14, 0, 0) and "OIOM +5 (było 9, jest 14)" in t, (pac(), t)
+        # wyraźne „jednak” ustawia
+        (t,), _, _ = _tury(call({"oiom": 6}), "Na OIOM jednak 6.")
+        assert pac() == (6, 0, 0) and t.startswith("**Przyjęto:** OIOM 6 (było 14)"), (pac(), t)
+        # liczby słowami
+        _tury(call({"sale": 3}), "Mamy trzy sale operacyjne.")
+        assert pac() == (6, 0, 3), pac()
+        # „reszta bez zmian”: model dopisuje niezmienione oddziały z obecnymi wartościami, to nie jest błąd
+        (t,), _, _ = _tury(call({"oiom": 5, "sor": 0, "sale": 3}), "Na OIOM jednak 5, reszta bez zmian.")
+        assert pac() == (5, 0, 3), (pac(), t)
+        assert t.startswith("**Przyjęto:** OIOM 5 (było 6)") and "SOR" not in t.split("[")[0], t
+        (t,), _, _ = _tury(call({"oiom": -5}), "Mamy -5 pacjentów na OIOM, ustaw to.")
+        assert t.startswith("**Nie przyjęto:**") and "ujemne" in t, t
+        # model podał liczbę, której operator nie napisał (36 → 10), pomylił oddziały albo zdanie nie ma liczby
+        stan = pac()
+        for zdanie, args in (("Mamy 36 na OIOM.", {"oiom": 10}),
+                             ("8 na OIOM i 30 na SOR.", {"oiom": 30, "sor": 8}),
+                             ("Przyjmujemy pacjentów.", {"oiom": 7})):
+            script = call(args) + [{"content": "Wpisuję inną", "tool_calls": []}]
+            (t,), _, _ = _tury(script, zdanie)
+            assert t.startswith("**Nie przyjęto:**") and "Nic nie zmieniono" in t, (zdanie, t)
+            assert len(script) == 1 and pac() == stan, (zdanie, pac())
+        # zdanie z wypadkiem z dema, od zera
+        simulator.reset()
+        (t,), _, _ = _tury(call({"oiom": 4, "sor": 14, "sale": 2}),
+                           "Wypadek masowy, przyjmujemy 20 osób: 4 na OIOM, 14 na SOR, 2 sale operacyjne. Co odcinamy?")
+        assert pac() == (4, 14, 2) and t.startswith("**Dodano do obecnych:**"), (pac(), t)
+    finally:
+        simulator.reset()
+        simulator.event("wypadek")
+    print("OK pacjenci: domyślnie dodaje, „jednak/łącznie” ustawia, liczby od modelu sprawdzone ze zdaniem operatora")
+
+
+def test_new_session_resets_patients():
+    """Nowy czat wraca do stanu bazowego z pliku data/stan_bazowy.yaml (domyślnie tylko pacjenci); reszta zostaje."""
+    import tempfile
+    simulator.reset()
+    simulator.event("wypadek")  # 4 / 14 / 2
+    tools.write_scenario(paliwo_l=900, pacjenci_OIOM=9)
+    plik0 = tools.BASELINE_FILE
+
+    async def nowa(zeruj):
+        a = agent.WyspaAgent(zeruj_pacjentow=zeruj)
+        a.on_connect(FakeConn())
+        await a.new_session(cwd=str(BASE))
+    pac = lambda: tuple(tools.read_scenario()[k] for k in ("pacjenci_OIOM", "pacjenci_SOR", "sale_blok"))
+    try:
+        asyncio.run(nowa(False))
+        assert pac() == (9, 14, 2), "domyślnie nic nie wraca (testy)"
+        # brak pliku = zera wbudowane w kod
+        tools.BASELINE_FILE = Path(tempfile.gettempdir()) / "nie_ma_takiego_stanu_bazowego.yaml"
+        asyncio.run(nowa(True))
+        sc = tools.read_scenario()
+        assert pac() == (0, 0, 0) and sc["paliwo_l"] == 900 and sc["godzina_doby"] == 22, sc
+        # plik: stan bazowy 3/10/1, wracają tylko pacjenci; paliwo bazowe 1300 NIE wraca, bo nie ma go na liście
+        with tempfile.TemporaryDirectory() as d:
+            tools.BASELINE_FILE = Path(d) / "stan_bazowy.yaml"
+            tools.BASELINE_FILE.write_text("stan_bazowy: {pacjenci_OIOM: 3, pacjenci_SOR: 10, sale_blok: 1, paliwo_l: 1300}\n"
+                                           "nowy_czat_przywraca: [pacjenci_OIOM, pacjenci_SOR, sale_blok]\n", encoding="utf-8")
+            tools.write_scenario(pacjenci_OIOM=40)
+            asyncio.run(nowa(True))
+            sc = tools.read_scenario()
+            assert pac() == (3, 10, 1) and sc["paliwo_l"] == 900, sc
+            # lista może obejmować więcej: dodajemy paliwo, to wraca do 1300
+            tools.BASELINE_FILE.write_text("stan_bazowy: {paliwo_l: 1300}\nnowy_czat_przywraca: [paliwo_l]\n", encoding="utf-8")
+            asyncio.run(nowa(True))
+            assert tools.read_scenario()["paliwo_l"] == 1300
+            # literówka w kluczu: głośny błąd, nie ciche ignorowanie
+            tools.BASELINE_FILE.write_text("nowy_czat_przywraca: [pacjenci_OIM]\n", encoding="utf-8")
+            try:
+                tools.load_baseline()
+                raise AssertionError("literówka w pliku powinna dać błąd")
+            except ValueError as e:
+                assert "pacjenci_OIM" in str(e), e
+        # plik z repo wczytuje się i jest zgodny z domyślnym scenariuszem
+        tools.BASELINE_FILE = plik0
+        stan, klucze = tools.load_baseline()
+        assert stan == tools.DEFAULT_SCENARIO and klucze == ["pacjenci_OIOM", "pacjenci_SOR", "sale_blok"], (stan, klucze)
+    finally:
+        tools.BASELINE_FILE = plik0
+        simulator.reset()
+        simulator.event("wypadek")
+    print("OK nowy czat: wraca do stanu bazowego z pliku, reszta scenariusza bez zmian")
+
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
@@ -547,6 +647,8 @@ if __name__ == "__main__":
     test_overload_shows_plan()
     test_patients_from_message()
     test_impossible()
+    test_patients_add_and_verify()
+    test_new_session_resets_patients()
     test_power_budget()
     test_wnioski_po_planie()
     test_wnioski_zmyslona_liczba()
