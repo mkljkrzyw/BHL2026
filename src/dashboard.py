@@ -236,18 +236,22 @@ def sekcja_naglowek() -> None:
 
 
 def sekcja_alarm(s: dict, cfg: dict) -> None:
-    """Czerwony pasek, gdy agregat nie pracuje albo przekracza limit. Plus pole `alarm`, jeśli doda je agent."""
+    """Czerwony pasek, gdy agregat nie pracuje albo przekracza limit.
+
+    Pola `alarm` i `uwaga` z get_status() (ostrzeżenie backendu, np. o przeciążeniu) pokazujemy, gdy są.
+    Gdy backend sam opisał przeciążenie w `uwaga`, nie dokładamy własnego zdania o nim, żeby się nie dublowało.
+    """
     limit_pct = cfg["szpital"]["bezpieczne_obciazenie_agregatu_pct"]
     pracujace = {g["id"]: g for g in s["agregaty"]}
     komunikaty = []
-    if s.get("uwaga"):  # tools.get_status(): przeciążenie agregatów, ile kW trzeba odciąć [§3.1, §3.3]
-        komunikaty.append(str(s["uwaga"]))
     if s.get("alarm"):  # to pole może dodać osoba od agenta; dopóki go nie ma, nic nie pokazujemy
         komunikaty.append(str(s["alarm"]))
+    if s.get("uwaga"):  # ostrzeżenie z tools.get_status(), np. „PRZECIĄŻENIE: … odciąć co najmniej X kW”
+        komunikaty.append(str(s["uwaga"]))
     for g in cfg["agregaty"]:
         if g["id"] not in pracujace:
             komunikaty.append(f"Awaria agregatu {g['id']}.")
-        elif pracujace[g["id"]]["obciazenie_pct"] > limit_pct:
+        elif not s.get("uwaga") and pracujace[g["id"]]["obciazenie_pct"] > limit_pct:
             komunikaty.append(f"Agregat {g['id']} przeciążony: {pracujace[g['id']]['obciazenie_pct']:.0f}% "
                               f"(limit {limit_pct}%).")
     if komunikaty:
@@ -264,14 +268,21 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
     napelnienie = max(0, min(100, round(100 * s["paliwo_l"] / zbiornik_l)))
     kolor_paliwa = CZERWONY if godziny < dostawa_min else ZOLTY if godziny < dostawa_max else ZIELONY
     kolor_godzin = CZERWONY if godziny < dostawa_max else "inherit"  # nie dotrwamy do najpóźniejszej dostawy
-    # Czas pracy kończy paliwo albo przeciążenie agregatów (tools.runtime_detail). Przy przeciążeniu mówimy to wprost.
+    # Obciążenie teraz (z profilem dobowym) wobec mocy pracujących agregatów; pola przez .get() jak `czas_ogranicza`.
+    obciazenie_html = ""
+    if s.get("obciazenie_teraz_kw") is not None and s.get("moc_agregatow_kw") is not None:
+        obciazenie_html = (f'<div class="wx-maly" title="średni pobór {s["obciazenie_calkowite_kw"]:.0f} kW, przemnożony '
+                           f'przez profil dobowy">teraz {s["obciazenie_teraz_kw"]:.0f} kW z {s["moc_agregatow_kw"]:.0f} kW '
+                           f'mocy agregatów</div>')
+
+    # Co kończy czas pracy: pole `czas_ogranicza` z get_status(). Brak pola = stary backend, liczymy, że paliwo.
     ogranicza = s.get("czas_ogranicza", "paliwo")
-    podpis_czasu = "paliwa starczy na" if ogranicza == "paliwo" else "zasilania starczy na"
-    powod = {"przeciazenie": "przeciążenie agregatów", "brak_agregatow": "żaden agregat nie pracuje"}.get(ogranicza)
-    powod_html = f'<div class="wx-maly" style="color:{CZERWONY}; font-weight:600;">ogranicza: {powod}</div>' if powod else ""
-    obciazenie_html = (f'<div class="wx-maly" title="pełny pobór {s["obciazenie_calkowite_kw"]:.0f} kW, przemnożony '
-                       f'przez profil dobowy">teraz {s["obciazenie_teraz_kw"]:.0f} kW z {s["moc_agregatow_kw"]:.0f} kW '
-                       f'mocy agregatów</div>')
+    podpis_godzin, dopisek = {
+        "przeciazenie": ("agregaty wytrzymają", f'<div style="color:{CZERWONY}; font-weight:600;">'
+                                                'ogranicza: przeciążenie, nie paliwo</div>'),
+        "brak_agregatow": ("żaden agregat nie pracuje", ""),
+        "horyzont_14_dni": ("paliwa starczy na ponad", ""),
+    }.get(ogranicza, ("paliwa starczy na", ""))
 
     szansa = risk["szansa_dotrwania_pct"]
     # Kółko z samego CSS (st.html wycina SVG): conic-gradient maluje łuk do `szansa`%, środek zasłania mniejsze koło.
@@ -283,10 +294,9 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
                 position:relative; overflow:hidden; flex-shrink:0;">
       <div style="position:absolute; bottom:0; left:0; right:0; height:{napelnienie}%; background:{kolor_paliwa};"></div>
     </div>
-    <div><div class="wx-maly">{podpis_czasu}</div>
+    <div><div class="wx-maly">{podpis_godzin}</div>
       <div style="font-size:34px; font-weight:700; color:{kolor_godzin};">{h(godziny)} h</div>
-      {powod_html}
-      <div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div>
+      {dopisek}<div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div>
       {obciazenie_html}</div>
   </div>
   <div class="wx-karta" style="display:flex; gap:14px; align-items:center;">
