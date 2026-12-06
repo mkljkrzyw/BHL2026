@@ -161,14 +161,14 @@ def runtime_detail(cfg: dict, sc: dict, load_kw: float, fuel_l: float | None = N
       "przeciazenie"     — agregaty nie uniosą obciążenia (od razu albo gdy w ciągu doby wzrośnie), wyłączą się;
       "brak_agregatow"   — żaden agregat nie pracuje;
       "horyzont_14_dni"  — paliwa starcza na dłużej niż horyzont symulacji.
-    Przeciążenie sprawdzamy dla pełnego poboru obwodów (load_kw) i dla każdego kwadransa z profilem dobowym.
+    `load_kw` to średni pobór (kW obwodów z grid_config.yaml + pacjenci). Przeciążenie sprawdzamy w każdym kwadransie
+    na obciążeniu z profilem dobowym (load_at_hour), bo tyle agregaty muszą dać w danej chwili. Już przy t = 0,
+    więc przeciążenie od razu daje czas 0 h.
     """
     fuel = sc["paliwo_l"] if fuel_l is None else fuel_l
     if not running_generators(cfg, sc):
         return {"czas_h": 0.0, "ogranicza": "brak_agregatow"}
     cap = capacity_kw(cfg, sc)
-    if load_kw > cap:
-        return {"czas_h": 0.0, "ogranicza": "przeciazenie"}
     if fuel <= 0:
         return {"czas_h": 0.0, "ogranicza": "paliwo"}
     t, step, hour = 0.0, 0.25, sc["godzina_doby"]
@@ -190,12 +190,32 @@ def runtime_hours(cfg: dict, sc: dict, load_kw: float, fuel_l: float | None = No
     return runtime_detail(cfg, sc, load_kw, fuel_l)["czas_h"]
 
 
-def _overload_note(over_kw: float) -> str | None:
-    if not over_kw:
-        return None
-    return (f"PRZECIĄŻENIE: pracujące agregaty nie uniosą obciążenia, brakuje {over_kw} kW mocy. "
-            f"Zabezpieczenie wyłączy agregat. Natychmiast odciąć co najmniej {over_kw} kW "
-            f"(cel: do 80% mocy), dopiero potem liczyć paliwo [PROCEDURY_SIECIOWE.md §3.1, §3.3].")
+def overload_now_and_peak(cfg: dict, sc: dict, load_kw: float) -> dict:
+    """Przeciążenie [kW ponad 100% mocy agregatów] teraz i w szczycie najbliższej doby (profil dobowy)."""
+    hour = sc["godzina_doby"]
+    now = load_at_hour(cfg, sc, load_kw, hour)
+    peak = max(load_at_hour(cfg, sc, load_kw, (hour + h) % 24) for h in range(24))
+    return {"teraz_kw": overload_kw(cfg, sc, now), "szczyt_kw": overload_kw(cfg, sc, peak)}
+
+
+def _clock(sc: dict, after_h: float) -> str:
+    """Godzina na zegarze za `after_h` godzin, np. 22:00 + 9 h -> „07:00”."""
+    minutes = round(((sc["godzina_doby"] + after_h) % 24) * 60)
+    return f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
+
+
+def _overload_note(sc: dict, over: dict, rt: dict) -> str | None:
+    """Ostrzeżenie dla operatora: przeciążenie teraz albo za kilka godzin (zanim skończy się paliwo)."""
+    if over["teraz_kw"]:
+        return (f"PRZECIĄŻENIE: pracujące agregaty nie uniosą obciążenia, brakuje {over['teraz_kw']} kW mocy. "
+                f"Zabezpieczenie wyłączy agregat. Natychmiast odciąć co najmniej {over['teraz_kw']} kW "
+                f"(cel: do 80% mocy), dopiero potem liczyć paliwo [PROCEDURY_SIECIOWE.md §3.1, §3.3].")
+    if rt["ogranicza"] == "przeciazenie":
+        return (f"PRZECIĄŻENIE ZA {rt['czas_h']} h (ok. {_clock(sc, rt['czas_h'])}): obciążenie rośnie w ciągu doby "
+                f"i przekroczy moc pracujących agregatów, w szczycie o {over['szczyt_kw']} kW. Zabezpieczenie wyłączy "
+                f"wtedy agregat. Odciąć co najmniej {over['szczyt_kw']} kW przed tą godziną "
+                f"(cel: do 80% mocy) [PROCEDURY_SIECIOWE.md §3.1, §3.3].")
+    return None
 
 
 # ---------- narzędzia wywoływane przez agenta ----------
@@ -204,7 +224,7 @@ def get_status() -> dict:
     cfg, sc = load_config(), read_scenario()
     load = total_load_kw(cfg, sc)
     now = load_at_hour(cfg, sc, load, sc["godzina_doby"])
-    over = overload_kw(cfg, sc, load)
+    over = overload_now_and_peak(cfg, sc, load)
     rt = runtime_detail(cfg, sc, load)
     floors = {}
     for c in all_circuits(cfg):
@@ -219,16 +239,16 @@ def get_status() -> dict:
         "paliwo_l": round(sc["paliwo_l"], 1),
         "dodatkowi_pacjenci": {"OIOM": sc["pacjenci_OIOM"], "SOR": sc["pacjenci_SOR"], "sale_blok": sc["sale_blok"]},
         "obciazenie_od_pacjentow_kw": round(patient_load_kw(cfg, sc), 1),
-        "obciazenie_calkowite_kw": round(load, 1),        # suma mocy włączonych obwodów + pacjenci
+        "obciazenie_calkowite_kw": round(load, 1),        # średni pobór włączonych obwodów + pacjenci
         "obciazenie_teraz_kw": round(now, 1),             # to samo × profil dobowy o bieżącej godzinie
         "moc_agregatow_kw": round(capacity_kw(cfg, sc), 1),
-        "przeciazenie_kw": over,
+        "przeciazenie_kw": over["teraz_kw"],              # ile kW brakuje TERAZ (0 = agregaty dają radę)
         "agregaty": generator_state(cfg, sc, now),        # stan teraz: tak liczy się spalanie i czas pracy
         "czas_do_konca_paliwa_h": rt["czas_h"],
         "czas_ogranicza": rt["ogranicza"],
         "dostawa_paliwa_h": [sc["dostawa_min_h"], sc["dostawa_max_h"]],
         "pietra": floors,
-        "uwaga": _overload_note(over),
+        "uwaga": _overload_note(sc, over, rt),
     }
 
 
@@ -239,22 +259,22 @@ def calc_balance(off_circuits: list[str] | None = None) -> dict:
     load = total_load_kw(cfg, sc, off=off)
     gens = generator_state(cfg, sc, load)
     capacity = capacity_kw(cfg, sc, cfg["szpital"]["bezpieczne_obciazenie_agregatu_pct"])
-    over = overload_kw(cfg, sc, load)
+    over = overload_now_and_peak(cfg, sc, load)
     rt = runtime_detail(cfg, sc, load)
     return {
         "zrodlo": "tools.calc_balance() na danych z grid_config.yaml i telemetry.db",
         "wariant_odciete": sorted(off),
-        "obciazenie_kw": round(load, 1),                  # pełny pobór obwodów (bez profilu dobowego)
+        "obciazenie_kw": round(load, 1),                  # średni pobór obwodów (bez profilu dobowego)
         "limit_bezpieczny_kw": round(capacity, 1),
         "nadwyzka_ponad_limit_kw": round(max(0.0, load - capacity), 1),
         "moc_agregatow_kw": round(capacity_kw(cfg, sc), 1),
-        "przeciazenie_kw": over,
+        "przeciazenie_kw": over["teraz_kw"],
         "agregaty": gens,
         "czas_do_konca_paliwa_h": rt["czas_h"],
         "czas_ogranicza": rt["ogranicza"],
         "dotrwamy_do_dostawy_min": rt["czas_h"] >= sc["dostawa_min_h"],
         "dotrwamy_do_dostawy_max": rt["czas_h"] >= sc["dostawa_max_h"],
-        "uwaga": _overload_note(over),
+        "uwaga": _overload_note(sc, over, rt),
     }
 
 
@@ -296,14 +316,22 @@ def propose_shedding(target_runtime_h: float | None = None) -> dict:
         done, bal = ok(trial)
 
     auto = [c for c in chosen if not c["decyzja_lekarza"]]
-    over_now = overload_kw(cfg, sc, total_load_kw(cfg, sc))
-    over_auto = overload_kw(cfg, sc, total_load_kw(cfg, sc, off={c["id"] for c in auto}))
+    load_now = total_load_kw(cfg, sc)
+    over_now = overload_now_and_peak(cfg, sc, load_now)["teraz_kw"]
+    rt_now = runtime_detail(cfg, sc, load_now)
+    load_auto = total_load_kw(cfg, sc, off={c["id"] for c in auto})
+    rt_auto = runtime_detail(cfg, sc, load_auto)
     notes = []
     if over_now:
         notes.append(f"PILNE: agregaty są przeciążone o {over_now} kW. Checklistę wykonać natychmiast [§3.1, §3.3].")
-    if over_auto:
-        notes.append(f"Sama checklista nie usuwa przeciążenia (zostaje {over_auto} kW). Pytania do lekarza są pilne; "
-                     f"jeśli i to nie wystarczy, natychmiast zawiadomić lekarza dyżurnego i kierownika zmiany [§1.4].")
+    elif rt_now["ogranicza"] == "przeciazenie":
+        notes.append(f"PILNE: za {rt_now['czas_h']} h (ok. {_clock(sc, rt_now['czas_h'])}) obciążenie przekroczy moc "
+                     f"agregatów. Checklistę wykonać przed tą godziną [§3.1, §3.3].")
+    if rt_auto["ogranicza"] == "przeciazenie":
+        szczyt = overload_now_and_peak(cfg, sc, load_auto)["szczyt_kw"]
+        notes.append(f"Sama checklista nie usuwa przeciążenia: za {rt_auto['czas_h']} h (ok. {_clock(sc, rt_auto['czas_h'])}) "
+                     f"zabraknie {szczyt} kW. Pytania do lekarza są pilne; jeśli i to nie wystarczy, "
+                     f"natychmiast zawiadomić lekarza dyżurnego i kierownika zmiany [§1.4].")
     if not done:
         notes.append("Cel nie jest osiągalny nawet po odcięciu wszystkich obwodów priorytetu 2 i 3 [§1.4].")
     notes.append("Cel liczony łącznie z obwodami z listy wymaga_decyzji_lekarza — bez zgody lekarza go nie osiągniemy."
@@ -353,11 +381,11 @@ def risk_until_delivery(off_circuits: list[str] | None = None) -> dict:
     cfg, sc = load_config(), read_scenario()
     load = total_load_kw(cfg, sc, off=set(off_circuits or []))
     rt = runtime_detail(cfg, sc, load)
-    over = overload_kw(cfg, sc, load)
+    over = overload_now_and_peak(cfg, sc, load)
     res = montecarlo.chance_fuel_lasts(rt["czas_h"], sc["dostawa_min_h"], sc["dostawa_max_h"])
     return {"zrodlo": "montecarlo.chance_fuel_lasts() — 10 000 losowań", "wariant_odciete": sorted(off_circuits or []),
-            "czas_nominalny_h": rt["czas_h"], "czas_ogranicza": rt["ogranicza"], "przeciazenie_kw": over,
-            **res, "uwaga": _overload_note(over)}
+            "czas_nominalny_h": rt["czas_h"], "czas_ogranicza": rt["ogranicza"], "przeciazenie_kw": over["teraz_kw"],
+            **res, "uwaga": _overload_note(sc, over, rt)}
 
 
 def search_procedures(query: str, limit: int = 3) -> dict:

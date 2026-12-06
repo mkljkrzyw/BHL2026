@@ -79,18 +79,18 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
   - ilu jest dodatkowych pacjentów;
   - które obwody na których piętrach są włączone.
 - **Skąd:** w rzeczywistości ze sterownika agregatu i czujnika paliwa albo z ręcznego wpisu dyżurnego. Na demo z symulatora.
-- **Przykład:** po przyjęciu rannych szpital bierze 549 kW (było 523 kW, pacjenci dodali 26 kW). Oba agregaty pracują na 69% mocy i palą po 76 l/h.
+- **Przykład:** po przyjęciu rannych szpital bierze średnio 437 kW (było 407 kW, pacjenci dodali 30 kW). O 22:00 w nocy jest to 366 kW: oba agregaty pracują na 46% mocy i palą po 52 l/h.
 
 **Krok 2. Obliczenia** (narzędzia `calc_balance()` i `risk_until_delivery()`). Trzy różne rzeczy:
 
 - **a) Bilans mocy: czy agregaty to w ogóle uciągną?**
   - Suma mocy włączonych obwodów i pacjentów, porównana z bezpiecznym limitem agregatów (80% mocy, [PROCEDURY_SIECIOWE.md §3.1](../data/PROCEDURY_SIECIOWE.md)).
-  - Przykład: 549 kW przy limicie 640 kW, więc moc wystarcza. Problemem w tej scenie jest paliwo, nie moc. Gdyby padł agregat B, limit spadłby do 320 kW i trzeba by natychmiast odciąć ponad 200 kW.
+  - Przykład: 437 kW przy limicie 640 kW, więc moc wystarcza. Problemem w tej scenie jest paliwo, nie moc. Gdyby padł agregat B, limit spadłby do 320 kW i trzeba by odciąć ponad 110 kW. O 7:00, gdy szpital się budzi, obciążenie przekroczyłoby nawet pełną moc agregatu A (400 kW) i zabezpieczenie by go wyłączyło.
 
 - **b) Na ile godzin starczy paliwa?**
   - Każdy agregat ma w karcie katalogowej tabelę spalania: ile litrów na godzinę pali przy 25%, 50%, 75% i 100% obciążenia. Narzędzie odczytuje z niej spalanie dla bieżącego obciążenia (interpolacja między punktami).
   - Nie dzieli jednak po prostu „paliwo ÷ spalanie”. Symuluje kolejne kwadranse i uwzględnia, że w nocy szpital bierze mniej prądu, a rano więcej (prognoza obciążenia w ciągu doby, `forecast.py`).
-  - Przykład: 1300 l starczy na ok. **9,5 h**. Dostawa będzie za 12–16 h, więc paliwa zabraknie.
+  - Przykład: 1300 l starczy na ok. **11,9 h**. Dostawa będzie za 12–16 h, więc paliwa zabraknie.
 
 - **c) Jaka jest szansa, że dotrwamy do dostawy?** (Monte Carlo, `montecarlo.py`)
   - Nie wiemy dokładnie, kiedy przyjedzie cysterna (podano tylko przedział 12–16 h) ani ile naprawdę pali stary agregat w mrozie.
@@ -166,7 +166,7 @@ Dlaczego nie sam skrypt: skrypt nie zrozumie „przyjeżdża 20 rannych, cystern
 |---|---|---|
 | 0:00–0:45 | Problem: trzy zdania z 2.1 | Slajd |
 | 0:45–1:15 | Stan wyjściowy: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h | Air + panel obok |
-| 1:15–1:30 | `src/simulator.py wypadek` | Panel: 9,5 h paliwa, szansa dotrwania ok. 0% |
+| 1:15–1:30 | `src/simulator.py wypadek` | Panel: 11,9 h paliwa, szansa dotrwania ok. 0% |
 | 1:30–2:45 | W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?” | Karty narzędzi po kolei, plan z cytatami, checklista, pytanie do lekarza o zabiegi planowe i sterylizację |
 | 2:45–3:30 | „Zrobione.” | Diff `grid_config.yaml`, okno zgody, klik, panel zmienia kolory, szansa rośnie |
 | 3:30–4:00 | Juror przesuwa suwak (np. więcej pacjentów) | Liczby zmieniają się na żywo |

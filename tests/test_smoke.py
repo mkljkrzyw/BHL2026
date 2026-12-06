@@ -105,9 +105,12 @@ def test_doctor_consent():
 
 
 def test_overload():
-    """Awaria B przy wypadku: jeden agregat na ok. 109% mocy (437 kW) nie pociągnie szpitala, więc czas paliwa i szansa to 0.
-    Do tego: krzywa spalania nie jest ucięta na 100%, komunikat PRZECIĄŻENIE i pilny plan odcięć,
-    get_status pokazuje agregaty przy obciążeniu „teraz” (to samo, którym liczy się spalanie)."""
+    """Awaria B przy wypadku: jeden agregat 400 kW nie pociągnie szpitala w ciągu dnia.
+
+    O 22:00 agregat A jeszcze daje radę (ok. 91%), ale rano obciążenie rośnie z profilem dobowym i go przeciąży:
+    czas pracy kończy przeciążenie, a nie paliwo, szansa dotrwania do dostawy = 0, uwaga podaje godzinę.
+    O 11:00 (szczyt profilu) przeciążenie jest od razu: czas 0 h, uwaga „odciąć co najmniej X kW”, plan PILNE.
+    Do tego: krzywa spalania nie jest ucięta na 100%, a get_status pokazuje agregaty przy obciążeniu „teraz”."""
     gen = tools.load_config()["agregaty"][0]
     assert tools.burn_rate_l_h(gen, 1.373 * gen["moc_kw"]) > tools.burn_rate_l_h(gen, gen["moc_kw"]), \
         "krzywa spalania nie może być ucięta na 100%"
@@ -119,18 +122,29 @@ def test_overload():
     simulator.event("awaria_B")
     try:
         s = tools.get_status()
-        czas = s["czas_do_konca_paliwa_h"]
+        czas, ogr = s["czas_do_konca_paliwa_h"], s["czas_ogranicza"]
         szansa = tools.risk_until_delivery()["szansa_dotrwania_pct"]
-        assert czas == 0.0 and szansa == 0.0, f"przeciążenie: czas {czas} h, szansa {szansa}% (ma być 0 i 0)"
-        assert s["przeciazenie_kw"] > 0 and s["czas_ogranicza"] == "przeciazenie" and "PRZECIĄŻENIE" in s["uwaga"]
+        assert ogr == "przeciazenie" and czas < s["dostawa_paliwa_h"][0] and szansa == 0.0, \
+            f"awaria B: czas {czas} h ({ogr}), szansa {szansa}% (ma kończyć przeciążenie przed dostawą, szansa 0)"
+        assert s["przeciazenie_kw"] == 0 and all(g["obciazenie_pct"] <= 100 for g in s["agregaty"]), \
+            "o 22:00 agregat A jeszcze daje radę, więc przeciążenia teraz nie ma"
+        assert s["uwaga"].startswith("PRZECIĄŻENIE ZA"), s["uwaga"]
         p = tools.propose_shedding()
-        assert p["przeciazenie_przed_planem_kw"] > 0 and p["uwaga"].startswith("PILNE")
+        assert p["uwaga"].startswith("PILNE")
         b = p["bilans_po_planie"]
-        assert b["nadwyzka_ponad_limit_kw"] == 0 and all(g["obciazenie_pct"] <= 80 for g in b["agregaty"])
-        print(f"OK przeciążenie: awaria B przy wypadku daje 0 h i 0%, brakuje {s['przeciazenie_kw']} kW; "
-              f"po planie PILNE {b['agregaty'][0]['obciazenie_pct']}% agregatu A, {b['czas_do_konca_paliwa_h']} h")
+        assert b["nadwyzka_ponad_limit_kw"] == 0 and b["czas_ogranicza"] != "przeciazenie"
+        print(f"OK awaria B o 22:00: przeciążenie za {czas} h, szansa 0%; po planie PILNE "
+              f"{b['agregaty'][0]['obciazenie_pct']}% agregatu A, {b['czas_do_konca_paliwa_h']} h")
+
+        tools.write_scenario(godzina_doby=11)  # szczyt profilu dobowego: przeciążenie od razu
+        s = tools.get_status()
+        assert s["przeciazenie_kw"] > 0 and s["czas_do_konca_paliwa_h"] == 0 and s["czas_ogranicza"] == "przeciazenie"
+        assert s["uwaga"].startswith("PRZECIĄŻENIE:") and tools.risk_until_delivery()["szansa_dotrwania_pct"] == 0
+        p = tools.propose_shedding()
+        assert p["przeciazenie_przed_planem_kw"] > 0 and p["uwaga"].startswith("PILNE: agregaty są przeciążone")
+        print(f"OK awaria B o 11:00: przeciążenie od razu, brakuje {s['przeciazenie_kw']} kW, czas 0 h")
     finally:
-        tools.write_scenario(agregat_B_sprawny=1)
+        tools.write_scenario(agregat_B_sprawny=1, godzina_doby=22)
 
 
 def test_stdio_handshake():

@@ -84,7 +84,7 @@ Pola obwodu:
 | `wylacznik` | Oznaczenie w rozdzielni, trafia do checklisty |
 | `stan` | `ON` / `OFF`. **Jedyne pole, które agent zmienia** |
 
-Stan bazowy: 18 obwodów, 523 kW, 2 agregaty po 400 kW.
+Stan bazowy: 18 obwodów, 407,3 kW średniego poboru, 2 agregaty po 400 kW. `kw` to średni pobór w pracy; chwilowe obciążenie to `kw` × profil dobowy (0,79–1,48, szczyt o 11:00).
 
 **Trzy pułapki:**
 1. YAML czyta `ON`/`OFF` jako `True`/`False`. `tools.all_circuits()` normalizuje to do tekstu. Nie czytaj `c["stan"]` z surowego YAML-a, zawsze używaj `all_circuits()`.
@@ -134,18 +134,23 @@ Każde narzędzie zwraca `dict` z polem `zrodlo`, żeby model mógł zacytować 
 | `build_state_change(ids, state)` | ID, `ON`/`OFF` | `(ścieżka, stary_tekst, nowy_tekst)`, bez zapisu |
 | `apply_state_change(new_text, reason, ids, state)` | — | kopia do `backups/`, zapis pliku, wpis w czarnej skrzynce |
 
-`uwaga` jest `null`, gdy wszystko w porządku. Przy przeciążeniu zawiera tekst „PRZECIĄŻENIE: …” z liczbą kW do natychmiastowego odcięcia.
+`uwaga` jest `null`, gdy wszystko w porządku. Przy przeciążeniu teraz zawiera „PRZECIĄŻENIE: …” z liczbą kW do natychmiastowego odcięcia, a gdy przeciążenie nadejdzie przed końcem paliwa: „PRZECIĄŻENIE ZA X h (ok. HH:MM): …” z liczbą kW do odcięcia przed tą godziną. `przeciazenie_kw` to brak mocy teraz (0, jeśli agregaty jeszcze dają radę).
 
-Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`, `read_scenario`, `write_scenario`, `log_blackbox`, `patient_load_kw`, `total_load_kw`, `running_generators`, `burn_rate_l_h`, `capacity_kw`, `overload_kw`, `load_at_hour`, `generator_state`, `runtime_detail`, `runtime_hours`.
+Funkcja pomocnicza `overload_now_and_peak(cfg, sc, kW)` zwraca `{"teraz_kw", "szczyt_kw"}`: brak mocy teraz i w szczycie najbliższej doby.
+
+Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`, `read_scenario`, `write_scenario`, `log_blackbox`, `patient_load_kw`, `total_load_kw`, `running_generators`, `burn_rate_l_h`, `capacity_kw`, `overload_kw`, `overload_now_and_peak`, `load_at_hour`, `generator_state`, `runtime_detail`, `runtime_hours`.
 
 **Model obliczeń:**
-- Obciążenie pełne = suma `kw` obwodów `ON` + pacjenci × stawki z `obciazenie_na_pacjenta_kw`. Na nim liczymy limity (80%, przeciążenie) i warianty w `calc_balance`.
+- Obciążenie średnie (`obciazenie_calkowite_kw`, `obciazenie_kw`) = suma `kw` obwodów `ON` + pacjenci × stawki z `obciazenie_na_pacjenta_kw`. Na nim liczymy limit 80% i warianty w `calc_balance`.
 - Obciążenie teraz (`load_at_hour`) = obwody × `forecast.load_multiplier(godzina)` + pacjenci bez mnożnika. Na nim liczymy spalanie i stan agregatów w `get_status` (i ubytek paliwa w `simulator.py run`), więc panel, symulator i prognoza czasu pracy mówią o tym samym obciążeniu.
 - Obciążenie dzielone równo między pracujące agregaty.
-- Spalanie agregatu = interpolacja liniowa krzywej `spalanie_l_h` po % obciążenia. Poniżej 25% przyjmujemy wartość dla 25% (ostrożnie). Powyżej 100% krzywa jest przedłużana nachyleniem ostatniego odcinka, a nie ucinana na 108 l/h.
-- **Przeciążenie (#16):** agregat nie da więcej niż 100% `moc_kw`. Gdy obciążenie przekroczy łączną moc pracujących agregatów (od razu albo w którymś kwadransie, bo rano obciążenie rośnie), zabezpieczenia wyłączą agregaty: czas pracy kończy się w tym miejscu, a przy przeciążeniu od razu czas = 0 h i szansa = 0%. Pole `uwaga` mówi wtedy, ile kW trzeba natychmiast odciąć, a `propose_shedding` zaczyna uwagę od „PILNE”. `obciazenie_pct` powyżej 100 nadal jest zwracane jako zapotrzebowanie, którego agregaty nie pokryją.
+- Spalanie agregatu = interpolacja liniowa krzywej `spalanie_l_h` po % obciążenia. Poniżej 25% przyjmujemy wartość dla 25% (ostrożnie). Powyżej 100% krzywa jest przedłużana nachyleniem ostatniego odcinka, a nie ucinana na ostatnim punkcie.
+- **Przeciążenie (#16):** agregat nie da więcej niż 100% `moc_kw`. Sprawdzamy to na obciążeniu **chwilowym** (z profilem dobowym), bo `kw` to średnia. `overload_now_and_peak` zwraca brakujące kW teraz i w szczycie najbliższej doby.
+  - Przeciążenie teraz: `przeciazenie_kw` > 0, czas pracy 0 h, szansa 0%, `uwaga` „PRZECIĄŻENIE: … odciąć co najmniej X kW”, plan zaczyna się od „PILNE: agregaty są przeciążone”.
+  - Przeciążenie za kilka godzin (rano obciążenie rośnie): `przeciazenie_kw` = 0, ale `czas_ogranicza` = `przeciazenie`, czas pracy kończy się o tej godzinie, `uwaga` „PRZECIĄŻENIE ZA X h (ok. HH:MM) … odciąć co najmniej Y kW przed tą godziną”, plan zaczyna się od „PILNE: za X h …”.
+  - `obciazenie_pct` powyżej 100 nadal jest zwracane jako zapotrzebowanie, którego agregaty nie pokryją.
 - `runtime_detail` symuluje krokami po 15 min i zwraca `czas_h` oraz `ogranicza`: `paliwo`, `przeciazenie`, `brak_agregatow`, `horyzont_14_dni`. `runtime_hours` zwraca sam czas.
-- Przykład: wypadek + awaria B → 549,4 kW na jeden agregat 400 kW = przeciążenie 149,4 kW, czas 0 h.
+- Przykład: wypadek + awaria B o 22:00 → 437,1 kW średnio na jeden agregat 400 kW. Teraz 365,6 kW (91%), więc agregat jeszcze daje radę, ale o 7:00 profil dobowy podnosi obciążenie ponad 400 kW: czas 9 h, szansa 0%. O 11:00 (szczyt) brakowałoby 231 kW od razu.
 - `propose_shedding` to dobór zachłanny: obwody `ON` z priorytetem 2–3, posortowane po `(-priorytet, waga)`. Dodaje kolejne, aż obciążenie ≤ limit i czas ≥ cel. Pomija obwody, po których odcięciu agregat spadłby poniżej minimum. Obwody z `decyzja_lekarza` trafiają do osobnej listy i **nie** do checklisty.
 
 ## 5. `agent.py` — ACP i pętla modelu
@@ -199,7 +204,7 @@ Pliki czytamy i zapisujemy zawsze z `encoding="utf-8"`. Bez tego Windows używa 
 
 `test_smoke.py` sprawdza:
 - narzędzia na scenariuszu wypadku;
-- przeciążenie (`test_overload`): krzywa spalania powyżej 100%, agregaty w `get_status` przy obciążeniu „teraz”, awaria B → czas 0 h, szansa 0%, uwaga „PRZECIĄŻENIE”, plan „PILNE” sprowadza agregat A do ≤ 80% (potem przywraca B);
+- przeciążenie (`test_overload`): krzywa spalania powyżej 100%, agregaty w `get_status` przy obciążeniu „teraz”; awaria B o 22:00 → przeciążenie rano, szansa 0%, uwaga „PRZECIĄŻENIE ZA”, plan „PILNE” bez przeciążenia; awaria B o 11:00 → przeciążenie od razu, czas 0 h (potem przywraca B i 22:00);
 - zgodę lekarza klikaną w IDE (`test_doctor_consent`);
 - pełny przebieg agenta ze skryptowanym „modelem”, w tym diff i prośbę o zgodę (na kopii `grid_config.yaml`, przywracanej po teście);
 - odpowiedź na `initialize` po stdio.
@@ -210,17 +215,17 @@ Oczekiwane liczby dla `reset` + `wypadek` (zmiana danych je zmieni):
 
 | Stan | Czas do końca paliwa | Szansa dotrwania (dostawa 12–16 h) |
 |---|---|---|
-| Po wypadku | ok. 9,5 h | ok. 0% |
-| Po odcięciu priorytetu 3 (bez lekarza) | ok. 13,7 h | ok. 45% |
-| Plus zgoda lekarza (planowe, sterylizacja) | ok. 16,2 h | wysoka (ok. 92%) |
+| Po wypadku (437,1 kW średnio, 365,6 kW o 22:00) | ok. 11,9 h | ok. 0% |
+| Po odcięciu priorytetu 3 bez lekarza (7 obwodów, 292,4 kW) | ok. 14,9 h | ok. 64% |
+| Plus zgoda lekarza (zabiegi planowe, 252,5 kW) | ok. 16,2 h | ok. 94% |
 
-Oczekiwane liczby dla `reset` + `wypadek` + `awaria_B` (jeden agregat 400 kW):
+Oczekiwane liczby dla `reset` + `wypadek` + `awaria_B` (jeden agregat 400 kW, godzina 22:00):
 
 | Stan | Czas | Szansa dotrwania |
 |---|---|---|
-| Po awarii B | 0 h, przeciążenie 149,4 kW | 0% |
-| Po odcięciu priorytetu 3 (7 obwodów, 326,4 kW, agregat A 81,6%) | ok. 15,0 h | ok. 75% |
-| Plan `propose_shedding` (+ planowe za zgodą lekarza, 294,4 kW, agregat A 73,6%) | ok. 16,4 h | ok. 93% |
+| Po awarii B (agregat A teraz 91%) | 9 h, potem przeciążenie o 7:00 | 0% |
+| Po odcięciu priorytetu 3 (7 obwodów, 292,4 kW, agregat A 73%) | 12 h, potem przeciążenie o 10:00 | ok. 0% |
+| Plan `propose_shedding` (+ planowe za zgodą lekarza, 252,5 kW, agregat A 63%) | ok. 18,7 h (paliwo) | ok. 100% |
 
 ## 8. Czego nie zostało sprawdzone
 
