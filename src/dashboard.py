@@ -60,10 +60,14 @@ CSS = f"""<style>
              border-radius: 12px; padding: 14px 16px; }}
 .wx-maly {{ font-size: 13px; color: {SZARY_TEKST}; }}
 .wx-tytul {{ font-weight: 600; font-size: 16px; display: flex; align-items: center; gap: 8px; }}
-.wx-wiersz {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; }}
+.wx-wiersz {{ display: flex; justify-content: space-between; align-items: center; gap: 4px 12px; flex-wrap: wrap; }}
 .wx-legenda {{ display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; }}
-.wx-klocek {{ flex-basis: 0; min-width: 56px; border-radius: 7px; padding: 6px 8px; overflow: hidden;
+.wx-liczby {{ display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; }}
+.wx-status {{ font-weight: 700; min-width: 260px; text-align: right; }}
+.wx-klocki {{ flex: 1; display: flex; gap: 6px; min-width: 0; }}
+.wx-klocek {{ flex-grow: var(--kw); flex-basis: 0; min-width: 56px; border-radius: 7px; padding: 6px 8px; overflow: hidden;
               white-space: nowrap; position: relative; border: 1px solid; }}
+.wx-opis {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 .wx-klocek b {{ display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }}
 .wx-klocek span {{ display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }}
 .wx-klocek .wx-numer {{ position: absolute; top: 4px; right: 4px; width: 19px; height: 19px; border-radius: 50%;
@@ -79,10 +83,28 @@ CSS = f"""<style>
                  padding: 6px 0; border-top: 1px solid rgba(128,128,128,0.2); }}
 .wx-ikona {{ width: 30px; height: 30px; border-radius: 7px; display: flex; align-items: center;
              justify-content: center; font-size: 16px; }}
+
+/* Dopasowanie do szerokości: liczy się miejsce, które ma sam panel (bez paska z suwakami), nie cały ekran.
+   Dlatego @container, a nie @media. Przeglądarka bez container queries pokaże panel jak na szerokim ekranie. */
+.wx-panel {{ container-type: inline-size; }}
+@container (max-width: 760px) {{
+  .wx-liczby {{ grid-template-columns: 1fr 1fr; }}
+  .wx-liczby > :first-child {{ grid-column: 1 / -1; }}       /* zbiornik na całą szerokość, pod nim dwie karty */
+  .wx-status {{ min-width: 0; }}
+  .wx-klocki {{ flex-wrap: wrap; }}
+  .wx-klocek {{ flex: 1 1 110px; }}                          /* klocki zawijają się, nazwy zostają czytelne */
+  .wx-klocek b, .wx-opis {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2;
+                           -webkit-box-orient: vertical; }}  /* do dwóch linijek zamiast ucinania */
+}}
+@container (max-width: 480px) {{
+  .wx-liczby {{ grid-template-columns: 1fr; }}
+  .wx-status {{ flex-basis: 100%; text-align: left; }}       /* stan budżetu w drugiej linijce */
+  .wx-tytul-panelu {{ font-size: 22px !important; }}
+}}
 </style>"""
 
 
-st.set_page_config(page_title="Wyspa Energetyczna", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Wyspa Energetyczna", layout="wide", initial_sidebar_state="auto")  # auto: zwinięty na telefonie
 st.html(CSS)  # sam <style>: Streamlit dokłada go do strony, nie zajmuje miejsca
 
 
@@ -226,7 +248,7 @@ def html_zdarzenia(wpis: dict) -> str:
     opis = html.escape(opis)  # tekst operatora traktujemy jako zwykły tekst, nie jako kod HTML
     return (f'<div class="wx-zdarzenie"><div class="wx-ikona" style="background:{tlo}; color:{kolor};">{ikona}</div>'
             f'<span style="font-family:monospace; font-size:13px; color:{SZARY_TEKST};">{godzina}</span>'
-            f'<span title="{opis}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{opis}</span></div>')
+            f'<span class="wx-opis" title="{opis}">{opis}</span></div>')
 
 
 # === 3. SEKCJE EKRANU: każda składa jedną część strony (zbiera HTML, rysuje panel_na_zywo) ===
@@ -242,7 +264,7 @@ def _rysuj(kod: str) -> None:
 def sekcja_naglowek() -> None:
     """Nazwa panelu i godzina ostatniego odczytu."""
     _rysuj(f'''<div class="wx wx-wiersz">
-  <div style="font-size:26px; font-weight:700;"><span style="color:{ZOLTY};">⚡</span> Wyspa Energetyczna</div>
+  <div class="wx-tytul-panelu" style="font-size:26px; font-weight:700;"><span style="color:{ZOLTY};">⚡</span> Wyspa Energetyczna</div>
   <span class="wx-maly">↻ odświeżono {datetime.now():%H:%M:%S}</span>
 </div>''')
 
@@ -323,7 +345,7 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
     # Kółko z samego CSS (st.html wycina SVG): conic-gradient maluje łuk do `szansa`%, środek zasłania mniejsze koło.
     luk = f"conic-gradient({kolor_szansy(szansa)} {min(szansa, 100):.1f}%, rgba(128,128,128,0.25) 0)"
 
-    _rysuj(f'''<div class="wx" style="display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:14px;">
+    _rysuj(f'''<div class="wx wx-liczby">
   <div class="wx-karta" style="display:flex; gap:14px; align-items:center;">
     <div style="width:36px; height:84px; border-radius:7px; border:2px solid rgba(128,128,128,0.6);
                 position:relative; overflow:hidden; flex-shrink:0;">
@@ -402,7 +424,7 @@ def sekcja_budzet(budzet: dict) -> None:
                          (ZOLTY, "ponad limit 80%, ale pod 100% mocy") if pz["miesci_w_mocy"] else (CZERWONY, "nie mieści się"))
         wiersze += (f'<div class="wx-wiersz" style="padding:7px 0; border-top:1px solid rgba(128,128,128,0.2);">'
                     f'<span style="font-weight:600;">{pz["nazwa"]}</span><span>{pz["kw_szczyt"]:.0f} kW w szczycie</span>'
-                    f'<span style="color:{kolor}; font-weight:700; min-width:260px; text-align:right;">{status}</span></div>')
+                    f'<span class="wx-status" style="color:{kolor};">{status}</span></div>')
     _rysuj(f'''<div class="wx wx-karta">
   <div class="wx-wiersz"><span class="wx-tytul">🔋 Budżet mocy</span><span class="wx-maly">{legenda}</span></div>
   <div style="position:relative; margin:56px 0 14px;">
@@ -489,12 +511,12 @@ def sekcja_pietra(cfg: dict, plan: dict) -> None:
             if c["id"] in numery and c["stan"] == "ON":
                 numer = f'<span class="wx-numer">{numery[c["id"]]}</span>'
                 styl += " padding-right:28px;"  # miejsce na czerwony numer kroku, żeby nie zasłaniał nazwy
-            klocki += (f'<div class="wx-klocek" title="{nazwa} · {opis}" style="flex-grow:{c["kw"]}; {styl}">'
+            klocki += (f'<div class="wx-klocek" title="{nazwa} · {opis}" style="--kw:{c["kw"]}; {styl}">'
                        f'{numer}<b>{nazwa}</b><span>{opis}</span></div>')
         wiersze += f'''<div style="display:flex; gap:8px; align-items:stretch;">
   <div style="width:50px; display:flex; flex-direction:column; justify-content:center;">
     <span style="font-weight:700;">P{pietro["pietro"]}</span><span class="wx-maly">{pietro["rozdzielnia"]}</span></div>
-  <div style="flex:1; display:flex; gap:6px; min-width:0;">{klocki}</div>
+  <div class="wx-klocki">{klocki}</div>
 </div>'''
 
     _rysuj(f'''<div class="wx wx-karta">
@@ -606,10 +628,10 @@ def panel_na_zywo() -> None:
     except Exception as e:
         blad = e
     if st.session_state[BUFOR]:
-        st.html("".join(st.session_state[BUFOR]))  # cały panel jednym elementem
+        st.html(f'<div class="wx-panel">{"".join(st.session_state[BUFOR])}</div>')  # cały panel jednym elementem
     if starsze:
         with st.expander(f"Pokaż starsze ({len(starsze)})"):
-            st.html(f'<div class="wx">{"".join(html_zdarzenia(w) for w in starsze)}</div>')
+            st.html(f'<div class="wx-panel"><div class="wx">{"".join(html_zdarzenia(w) for w in starsze)}</div></div>')
     if blad is not None:
         st.caption(f"⏳ Odczyt danych w trakcie zapisu, ponowię za {ODSWIEZANIE_S} s. ({type(blad).__name__}: {blad})")
 
