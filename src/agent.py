@@ -59,8 +59,7 @@ TOOL_SPECS = [
     ("get_status", "Aktualny stan: paliwo, agregaty (obciążenie %, spalanie), pacjenci, obciążenie pięter, czas do końca paliwa.", {}),
     ("calc_balance", "Bilans mocy i czas pracy na paliwie dla wariantu z odciętymi obwodami.",
      {"off_circuits": {"type": "array", "items": {"type": "string"}, "description": "ID obwodów do odcięcia, np. P0-PRALNIA"}}),
-    ("propose_shedding", "Dobór obwodów do odcięcia wg priorytetów, z checklistą do rozdzielni i pytaniami do lekarza.",
-     {"target_runtime_h": {"type": "number", "description": "Ile godzin musi wystarczyć paliwo (domyślnie do dostawy)"}}),
+    ("propose_shedding", "Dobór obwodów do odcięcia wg priorytetów, z checklistą do rozdzielni i pytaniami do lekarza.", {}),
     ("risk_until_delivery", "Monte Carlo: szansa (%), że paliwa starczy do dostawy, dla wariantu z odciętymi obwodami.",
      {"off_circuits": {"type": "array", "items": {"type": "string"}}}),
     ("propose_restore", "Po dostawie paliwa: które obwody można z powrotem załączyć.",
@@ -69,9 +68,9 @@ TOOL_SPECS = [
      {"query": {"type": "string"}}),
     ("commit_switching", "Zapisuje w rejestrze stanu rozdzielni przełączenia, które operator JUŻ wykonał. Wymaga zgody w IDE.",
      {"circuit_ids": {"type": "array", "items": {"type": "string"}},
-      "state": {"type": "string", "enum": ["ON", "OFF"]},
-      "reason": {"type": "string"}}),
+      "state": {"type": "string", "enum": ["ON", "OFF"]}}),
 ]
+TOOL_NAMES = {n for n, _, _ in TOOL_SPECS}  # tylko te wolno wywołać; reszta tools.py (np. apply_state_change) omija zgodę
 
 OLLAMA_TOOLS = [{
     "type": "function",
@@ -87,7 +86,7 @@ async def llm_chat(messages: list[dict]) -> dict:
     """Jedno wywołanie lokalnego modelu. Wydzielone, żeby test mógł je podmienić."""
     from ollama import AsyncClient
     resp = await AsyncClient().chat(model=MODEL, messages=messages, tools=OLLAMA_TOOLS, think=False,
-                                    options={"temperature": 0.1})
+                                    options={"temperature": 0.1, "num_ctx": 16384})  # historia po 2–3 turach ma ok. 3400 tokenów; domyślne 4096 ucinałoby ją (to ochrona, nie przyspieszenie)
     msg = resp.message
     calls = [{"name": c.function.name, "arguments": dict(c.function.arguments or {})} for c in (msg.tool_calls or [])]
     return {"content": msg.content or "", "tool_calls": calls}
@@ -153,6 +152,8 @@ class WyspaAgent:
             session_update="tool_call", tool_call_id=call_id, title=f"{name}({json.dumps(args, ensure_ascii=False)})",
             kind=TOOL_KIND.get(name, "think"), status="in_progress", raw_input=args))
         try:
+            if name not in TOOL_NAMES:
+                raise ValueError(f"Nieznane narzędzie: {name}. Dostępne: {', '.join(sorted(TOOL_NAMES))}")
             if name == "commit_switching":
                 result = await self.commit_switching(sid, call_id, **args)
             else:
@@ -169,6 +170,7 @@ class WyspaAgent:
 
     async def commit_switching(self, sid: str, call_id: str, circuit_ids: list[str], state: str,
                                reason: str = "") -> dict:
+        reason = reason or "operator potwierdził wykonanie przełączeń w rozdzielni"
         path, old, new = tools.build_state_change(circuit_ids, state)
         # Zgodę lekarza [§2.2] daje człowiek kliknięciem w IDE, nie model: pierwszy przycisk jest najbezpieczniejszy.
         doctor = [c["id"] for c in tools.all_circuits(tools.load_config())
