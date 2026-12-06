@@ -79,6 +79,33 @@ def write_scenario(**values) -> dict:
     return read_scenario()
 
 
+# Agent przyjmuje dowolną liczbę >= 0 (suwaki panelu mają własne granice i same przycinają wyświetlaną wartość).
+# Czy agregaty to udźwigną, mówi infeasibility(), nie ucinanie liczby.
+_PACJENCI = {"oiom": ("pacjenci_OIOM", "OIOM"), "sor": ("pacjenci_SOR", "SOR"), "sale": ("sale_blok", "sale")}
+
+
+def set_patients(oiom: int | None = None, sor: int | None = None, sale: int | None = None) -> dict:
+    """Ustawia w scenariuszu liczbę dodatkowych pacjentów (stan teraz, nie przyrost). Podane liczby zastępują stare."""
+    sc, new, zmiany = read_scenario(), {}, {}
+    for arg, v in (("oiom", oiom), ("sor", sor), ("sale", sale)):
+        if v is None:
+            continue
+        key, nazwa = _PACJENCI[arg]
+        try:
+            n = float(v)
+            if isinstance(v, bool) or n != int(n):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{nazwa}: {v!r} to nie liczba całkowita.") from None
+        if n < 0:
+            raise ValueError(f"{nazwa}: {v} jest ujemne, liczba pacjentów to 0 albo więcej.")
+        new[key], zmiany[nazwa] = n, [int(sc[key]), int(n)]
+    if not new:
+        raise ValueError("Podaj co najmniej jedną liczbę: oiom, sor albo sale.")
+    write_scenario(**new)
+    return {"zrodlo": "tools.set_patients() — zapis do scenariusza w telemetry.db", "zmiany": zmiany}
+
+
 def log_blackbox(event: str, data: dict) -> None:
     """Czarna skrzynka: dopisuje jedną linię JSON na każde zdarzenie (append-only)."""
     rec = {"czas": datetime.now().isoformat(timespec="seconds"), "zdarzenie": event, **data}
@@ -218,6 +245,59 @@ def _overload_note(sc: dict, over: dict, rt: dict) -> str | None:
     return None
 
 
+def infeasibility(cfg: dict, sc: dict) -> dict | None:
+    """Czy da się cokolwiek zrobić: obciążenie po odcięciu WSZYSTKICH obwodów priorytetu 2 i 3 (priorytet 1 się nie odcina,
+    §1.4) kontra moc pracujących agregatów w szczycie doby. None = plan odcięcia ma sens; słownik = nic nie pomoże."""
+    off = {c["id"] for c in all_circuits(cfg) if c["priorytet"] > 1}
+    load = total_load_kw(cfg, sc, off=off)
+    peak_h = max(range(24), key=lambda h: load_at_hour(cfg, sc, load, (sc["godzina_doby"] + h) % 24))
+    peak = load_at_hour(cfg, sc, load, (sc["godzina_doby"] + peak_h) % 24)
+    cap = capacity_kw(cfg, sc)
+    if peak <= cap:
+        return None
+    patients = patient_load_kw(cfg, sc)
+    budget = max(0.0, cap - (peak - patients))          # tyle kW zostaje agregatom na samych pacjentów
+    rate = cfg["obciazenie_na_pacjenta_kw"]
+    return {"brakuje_kw": round(peak - cap, 1), "godzina_szczytu": _clock(sc, peak_h),
+            "pacjenci_kw": round(patients, 1), "podstawa_po_odcieciu_kw": round(peak - patients, 1),
+            "moc_agregatow_kw": round(cap, 1), "zmiescimy_kw": round(budget, 1),
+            "zmiescimy_oiom": int(budget / rate["OIOM"]), "zmiescimy_sor": int(budget / rate["SOR"]),
+            "zmiescimy_sale": int(budget / rate["blok_operacyjny_sala"])}
+
+
+def power_budget() -> dict:
+    """Budżet mocy: co z całego szpitala mieści się w limicie 80% i w 100% mocy pracujących agregatów.
+
+    Liczy WSZYSTKIE obwody niezależnie od ich stanu ON/OFF, żeby budżet nie zależał od już wykonanego odcinania."""
+    cfg, sc = load_config(), read_scenario()
+    moc = capacity_kw(cfg, sc)
+    limit = capacity_kw(cfg, sc, cfg["szpital"]["bezpieczne_obciazenie_agregatu_pct"])
+    pacjenci = patient_load_kw(cfg, sc)
+    kw_p = {p: sum(c["kw"] for c in all_circuits(cfg) if c["priorytet"] == p) for p in (1, 2, 3)}
+    godziny = [(sc["godzina_doby"] + h) % 24 for h in range(24)]
+    poziomy, suma = [], 0.0
+    for nazwa, p in (("tylko życie", 1), ("plus priorytet 2", 2), ("wszystko", 3)):
+        suma += kw_p[p]
+        szczyt = max(load_at_hour(cfg, sc, suma + pacjenci, g) for g in godziny)
+        poziomy.append({"nazwa": nazwa, "kw_srednio": round(suma + pacjenci, 1), "kw_szczyt": round(szczyt, 1),
+                        "miesci_w_limicie": szczyt <= limit, "miesci_w_mocy": szczyt <= moc})
+    zapas = max(0.0, limit - poziomy[0]["kw_szczyt"])
+    rate = cfg["obciazenie_na_pacjenta_kw"]
+    m = forecast.load_multiplier(max(godziny, key=forecast.load_multiplier))
+    return {
+        "zrodlo": "tools.power_budget() na danych z grid_config.yaml i telemetry.db",
+        "moc_agregatow_kw": round(moc, 1), "limit_bezpieczny_kw": round(limit, 1),
+        "obciazenie_teraz_kw": round(load_at_hour(cfg, sc, total_load_kw(cfg, sc), sc["godzina_doby"]), 1),
+        "poziomy": poziomy,
+        "zapas_po_poziomie_1_kw": round(zapas, 1),
+        "zmiescimy_sale": int(zapas / rate["blok_operacyjny_sala"]), "zmiescimy_oiom": int(zapas / rate["OIOM"]),
+        "zmiescimy_sor": int(zapas / rate["SOR"]),
+        # szczyt „wszystko” rozbity na warstwy (obwody × mnożnik szczytu + pacjenci), suma = poziomy[2].kw_szczyt
+        "warstwy_kw": {"priorytet1": round(kw_p[1] * m, 1), "priorytet2": round(kw_p[2] * m, 1),
+                       "priorytet3": round(kw_p[3] * m, 1), "pacjenci": round(pacjenci, 1)},
+    }
+
+
 # ---------- narzędzia wywoływane przez agenta ----------
 
 def get_status() -> dict:
@@ -252,10 +332,19 @@ def get_status() -> dict:
     }
 
 
+def _off_set(cfg: dict, off_circuits) -> set[str]:
+    """Zbiór ID do odcięcia. Pojedynczy string to jedno ID; nieznane ID to błąd (model zmyśla np. P1-STERYL)."""
+    ids = {off_circuits} if isinstance(off_circuits, str) else set(off_circuits or [])
+    bad = sorted(ids - {c["id"] for c in all_circuits(cfg)})
+    if bad:
+        raise ValueError(f"Nieznane ID obwodów: {', '.join(bad)}. Poprawne ID zwraca propose_shedding().")
+    return ids
+
+
 def calc_balance(off_circuits: list[str] | None = None) -> dict:
     """Bilans mocy i paliwa dla wariantu: obecny stan minus podane obwody."""
     cfg, sc = load_config(), read_scenario()
-    off = set(off_circuits or [])
+    off = _off_set(cfg, off_circuits)
     load = total_load_kw(cfg, sc, off=off)
     gens = generator_state(cfg, sc, load)
     capacity = capacity_kw(cfg, sc, cfg["szpital"]["bezpieczne_obciazenie_agregatu_pct"])
@@ -338,6 +427,7 @@ def propose_shedding(target_runtime_h: float | None = None) -> dict:
                  if doctor else "Cel osiągalny bez decyzji lekarza.")
     return {
         "zrodlo": "tools.propose_shedding() — dobór zachłanny wg priorytet/waga z grid_config.yaml, §2–§3 procedur",
+        "niewykonalne": infeasibility(cfg, sc),           # słownik = nawet pełne odcięcie nie uratuje agregatów
         "cel_czas_pracy_h": target,
         "cel_osiagniety": done,
         "przeciazenie_przed_planem_kw": over_now,
@@ -379,11 +469,12 @@ def propose_restore(fuel_added_l: float) -> dict:
 def risk_until_delivery(off_circuits: list[str] | None = None) -> dict:
     """Monte Carlo: szansa, że paliwa starczy do dostawy (losowany czas dostawy i spalanie)."""
     cfg, sc = load_config(), read_scenario()
-    load = total_load_kw(cfg, sc, off=set(off_circuits or []))
+    off = _off_set(cfg, off_circuits)
+    load = total_load_kw(cfg, sc, off=off)
     rt = runtime_detail(cfg, sc, load)
     over = overload_now_and_peak(cfg, sc, load)
     res = montecarlo.chance_fuel_lasts(rt["czas_h"], sc["dostawa_min_h"], sc["dostawa_max_h"])
-    return {"zrodlo": "montecarlo.chance_fuel_lasts() — 10 000 losowań", "wariant_odciete": sorted(off_circuits or []),
+    return {"zrodlo": "montecarlo.chance_fuel_lasts() — 10 000 losowań", "wariant_odciete": sorted(off),
             "czas_nominalny_h": rt["czas_h"], "czas_ogranicza": rt["ogranicza"], "przeciazenie_kw": over["teraz_kw"],
             **res, "uwaga": _overload_note(sc, over, rt)}
 

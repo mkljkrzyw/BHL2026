@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import uuid
 from typing import Any
@@ -55,7 +56,10 @@ ZASADY (bezwzględne):
    wyłączy (teraz albo o godzinie podanej w uwadze), checklista jest pilna, czas pracy na paliwie nie ma wtedy znaczenia.
 6. Rejestr stanu rozdzielni (commit_switching) zmieniasz DOPIERO, gdy operator napisze, że przełączenia wykonał
    („zrobione”, „wykonane”). Nigdy wcześniej.
-7. Odpowiadasz po polsku, krótko, w punktach. Operator działa pod presją czasu."""
+7. Odpowiadasz po polsku, krótko, w punktach. Operator działa pod presją czasu.
+8. Gdy operator poda liczby poszkodowanych (OIOM, SOR, sale operacyjne), najpierw wywołujesz set_patients
+   z tymi liczbami i niczym więcej. Nie wymyślasz liczb, których operator nie podał i nie zmieniasz
+   tych, które podał (także gdy wydają się duże: ocenia je kod, nie ty)."""
 
 TOOL_SPECS = [
     ("get_status", "Aktualny stan: paliwo, agregaty (obciążenie %, spalanie, przeciążenie), pacjenci, obciążenie pięter, czas do końca paliwa.", {}),
@@ -71,6 +75,10 @@ TOOL_SPECS = [
     ("commit_switching", "Zapisuje w rejestrze stanu rozdzielni przełączenia, które operator JUŻ wykonał. Wymaga zgody w IDE.",
      {"circuit_ids": {"type": "array", "items": {"type": "string"}},
       "state": {"type": "string", "enum": ["ON", "OFF"]}}),
+    ("set_patients", "Zapisuje liczbę poszkodowanych, którą operator podał w wiadomości (stan teraz). Podaj tylko te liczby, które operator wymienił.",
+     {"oiom": {"type": "integer", "description": "Pacjenci na OIOM (dokładnie tyle, ile podał operator)"},
+      "sor": {"type": "integer", "description": "Pacjenci na SOR (dokładnie tyle, ile podał operator)"},
+      "sale": {"type": "integer", "description": "Sale operacyjne w użyciu (dokładnie tyle, ile podał operator)"}}),
 ]
 TOOL_NAMES = {n for n, _, _ in TOOL_SPECS}  # tylko te wolno wywołać; reszta tools.py (np. apply_state_change) omija zgodę
 
@@ -80,6 +88,46 @@ OLLAMA_TOOLS = [{
                  "parameters": {"type": "object", "properties": p,
                                 "required": [k for k in p if n in ("search_procedures", "commit_switching", "propose_restore")]}},
 } for n, d, p in TOOL_SPECS]
+
+WNIOSKI_TIMEOUT_S = 150  # jedno wywołanie modelu wniosków (qwen3:14b z myśleniem: zwykle 70–120 s); potem pomijamy je po cichu, plan już widać
+
+WNIOSKI_PROMPT = """Jesteś asystentem dyżurnego elektryka szpitala w blackoucie. Plan odcięcia (albo werdykt „nie da się”) \
+operator już widzi: policzył go kod. Ty piszesz mu sekcję „Wnioski” na podstawie JSON z wynikami narzędzi. \
+Elektryk nie ma wiedzy medycznej: pisz prosto, po polsku.
+
+Napisz 3 do 5 punktów (każdy zaczyna się od „- ”, jedno zdanie, najwyżej dwa). Wydedukuj:
+1. co jest najpilniejsze i dlaczego,
+2. co się stanie, jeśli lekarz się nie zgodzi (porównaj wariant B z C),
+3. ile paliwa zostaje albo brakuje do dostawy,
+4. jaki jest następny krok operatora.
+Jeśli JSON ma klucz „WERDYKT: nie da się”: nie ma wariantów A, B, C ani pytania o zgodę lekarza. Napisz 3 punkty: że \
+problemem jest moc agregatów, a nie paliwo, ile jej brakuje i kiedy; że odcinanie obwodów nic nie da, bo agregaty \
+i tak nie uniosą obciążenia; że trzeba od razu zawiadomić lekarza dyżurnego i kierownika zmiany.
+
+Reguły:
+- Przeciążenie agregatu to co innego niż brak paliwa. Pisz o przeciążeniu tylko wtedy, gdy JSON mówi, że co ogranicza \
+czas, to „przeciążenie”.
+- Każdy wariant ma gotowe zdanie: „ZA MAŁO” znaczy, że paliwa zabraknie przed dostawą, „ZAPAS” znaczy, że wystarczy. \
+Nie odwracaj tego: przy „ZAPAS” nigdy nie pisz, że paliwa brakuje.
+- Każdy punkt mówi o czym innym; nie powtarzaj tych samych liczb w kilku punktach.
+
+Przykład ZUPEŁNIE INNYCH danych, tylko żeby pokazać, jak czytać wyniki (nie przepisuj stąd żadnych liczb):
+najpóźniejsza dostawa za 20.0 h; A: czas pracy 8.0 h, o 12.0 h ZA MAŁO, szansa 0.0%; B: czas pracy 15.0 h, o 5.0 h ZA MAŁO, \
+szansa 20.0%; C: czas pracy 21.5 h, ZAPAS 1.5 h, szansa 90.0%; za zgodą lekarza jest jeden obwód.
+- Najpilniejsza jest checklista: bez żadnych odcięć paliwa starczy na 8.0 h, a dostawa może przyjechać dopiero za 20.0 h.
+- Jeśli lekarz się nie zgodzi, zostaje wariant B: 15.0 h i tylko 20.0% szans, czyli paliwa zabraknie przed dostawą. \
+Dopiero zgoda lekarza (wariant C) daje 21.5 h i 90.0%.
+- Po zgodzie lekarza zostaje zapas 1.5 h ponad najpóźniejszą dostawę; bez zgody brakuje 5.0 h.
+- Następny krok: wykonaj checklistę i od razu zapytaj lekarza dyżurnego o ten jeden obwód.
+
+ZAKAZY (bezwzględne):
+- Używaj WYŁĄCZNIE liczb z JSON, dokładnie tak, jak tam stoją. Niczego nie licz, nie zaokrąglaj, nie sumuj, nie \
+odejmuj. Brak liczby w JSON: opisz słowami.
+- Wymieniaj tylko obwody z JSON. Nie wymyślaj innych i nie proponuj odcinania niczego spoza JSON (zwłaszcza obwodów \
+priorytetu 1).
+- Nie podejmuj decyzji medycznych i nie oceniaj stanu pacjentów: robi to lekarz dyżurny. Możesz tylko wskazać, o co go \
+zapytać.
+- Bez wstępu, nagłówka i podsumowania. Nie przepisuj checklisty ani nazw kluczy JSON."""
 
 TOOL_KIND = {"get_status": "read", "search_procedures": "search", "commit_switching": "edit"}
 
@@ -104,17 +152,116 @@ def _wariant(ids: list[str]) -> str:
     return f"{h}, szansa dotrwania do dostawy {tools.risk_until_delivery(ids)['szansa_dotrwania_pct']}%"
 
 
+def _wariant_dane(ids: list[str], cel_h: float) -> str:
+    """Wariant jako jedno zdanie dla modelu wniosków (te same liczby, które operator widzi w planie). Zapas albo
+    niedobór wobec najpóźniejszej dostawy liczy tu kod, a nie model; zdanie zamiast par klucz-wartość, bo 14B mylił
+    „zapas” z „brakuje”."""
+    b = tools.calc_balance(ids)
+    h = b["czas_do_konca_paliwa_h"]
+    z = (f"czas pracy {h} h; to o {round(cel_h - h, 2)} h ZA MAŁO do najpóźniejszej dostawy, paliwa zabraknie przed dostawą"
+         if h < cel_h else f"czas pracy {h} h; to ZAPAS {round(h - cel_h, 2)} h ponad najpóźniejszą dostawę, paliwa wystarczy")
+    z += f"; szansa dotrwania do dostawy {tools.risk_until_delivery(ids)['szansa_dotrwania_pct']}%"
+    if b["czas_ogranicza"] != "paliwo":
+        z += "; UWAGA: agregat wyłączy się z przeciążenia, zanim skończy się paliwo"
+    return z
+
+
+def dane_do_wnioskow(plan: dict, zmiany: dict | None = None) -> dict:
+    """Wyniki narzędzi dla modelu wniosków: kompaktowo, z czytelnymi kluczami, bez checklisty i rzeczy, które mylą 14B."""
+    d: dict = {}
+    if zmiany:
+        d["zmiany liczby pacjentów (było → jest)"] = {n: f"{s} → {j}" for n, (s, j) in zmiany.items()}
+    if plan.get("niewykonalne"):
+        n = plan["niewykonalne"]
+        d["WERDYKT: nie da się"] = {
+            "pacjenci pobierają (kW)": n["pacjenci_kw"],
+            "podstawa szpitala po odcięciu wszystkiego, co wolno (kW)": n["podstawa_po_odcieciu_kw"],
+            "moc agregatów (kW)": n["moc_agregatow_kw"],
+            "brakuje MOCY w szczycie (kW), to nie jest paliwo": n["brakuje_kw"],
+            "godzina szczytu": n["godzina_szczytu"],
+            "agregaty uniosą pacjentów za najwyżej (kW)": n["zmiescimy_kw"],
+            "to starczy na (każde osobno)": {"OIOM": n["zmiescimy_oiom"], "SOR": n["zmiescimy_sor"], "sale operacyjne": n["zmiescimy_sale"]}}
+        return d
+    auto, doc = plan["odciac_bez_zgody_lekarza"], plan["wymaga_decyzji_lekarza"]
+    cel = plan["cel_czas_pracy_h"]
+    d["najpóźniejsza dostawa paliwa za (h)"] = cel
+    d["limit bezpiecznego obciążenia (kW)"] = plan["bilans_po_planie"]["limit_bezpieczny_kw"]
+    if plan["przeciazenie_przed_planem_kw"]:
+        d["przeciążenie agregatu teraz (kW)"] = plan["przeciazenie_przed_planem_kw"]
+    d["warianty"] = {"A. teraz, bez odcięć": _wariant_dane([], cel),
+                     "B. po checkliście, bez zgody lekarza": _wariant_dane([c["id"] for c in auto], cel)}
+    if doc:
+        d["warianty"]["C. po checkliście i ze zgodą lekarza"] = _wariant_dane([c["id"] for c in auto + doc], cel)
+    d["checklista (odcięcia bez pytania lekarza)"] = {
+        "liczba obwodów": len(auto), "razem (kW)": round(sum(c["kw"] for c in auto), 1),
+        "obwody": [f"{c['id']} {c['nazwa']} {c['kw']} kW" for c in auto]}
+    d["obwody tylko za zgodą lekarza"] = [f"{c['id']} {c['nazwa']} {c['kw']} kW" for c in doc]
+    return d
+
+
+# Walidator liczb. Z tekstu wycinamy identyfikatory (P2-PLANOWE, RG-0, Q0.4, §3.1), bo ich cyfry to nie liczby.
+_ID = re.compile(r"§\s*\d+(?:\.\d+)*|\b[A-Z]{1,4}\d?-[A-Z0-9]+\b|\bQ\d+\.\d+\b")
+_ID_OBWODU = re.compile(r"\bP\d-[A-Z0-9]+\b")
+_LICZBA = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+def _liczby(t: str) -> set[str]:
+    """Liczby z tekstu w postaci znormalizowanej: przecinek = kropka, bez końcowych zer (16,20 = 16.2)."""
+    return {f"{float(x.replace(',', '.')):.6g}" for x in _LICZBA.findall(_ID.sub(" ", t))}
+
+
+def nieprawidlowe_liczby(tekst: str, dane: str) -> list[str]:
+    """Liczby i ID obwodów z tekstu wniosków, których nie ma w danych dla modelu (dane = JSON jako tekst).
+    Pomijamy małe liczby całkowite 0–3 („2 pytania”, „priorytet 1”): nie niosą faktów, a model użyje ich w
+    zdaniach porządkowych; wymaganie ich obecności w danych odrzucałoby dobre wnioski."""
+    dozwolone = _liczby(dane)
+    zle = [x for x in sorted(_liczby(tekst), key=float) if x not in dozwolone and not (float(x).is_integer() and float(x) <= 3)]
+    zle += [i for i in dict.fromkeys(_ID_OBWODU.findall(tekst)) if i not in dane]
+    return zle
+
+
+async def llm_wnioski(messages: list[dict]) -> str:
+    """Model pisze „Wnioski”: myślenie włączone, bez narzędzi. Wydzielone, żeby test mógł je podmienić."""
+    from ollama import AsyncClient
+    resp = await AsyncClient().chat(model=MODEL, messages=messages, think=True,
+                                    options={"temperature": 0.3, "num_ctx": 8192, "num_predict": 4000})
+    return resp.message.content or ""
+
+
 def final_text(name: str, r: dict) -> str:
     """Plan dla operatora składa kod z wyniku narzędzia (model 14B gubił pytania do lekarza i zmyślał obwody).
     Pusty tekst = odpowiedź pisze model."""
-    if "blad" in r or name not in ("propose_shedding", "propose_restore"):
+    if "blad" in r:
+        # liczby pacjentów: odrzucenie pokazuje kod; model nie dostaje szansy, żeby po cichu wpisać inną liczbę
+        return f"**Nie przyjęto:** {r['blad']} Nic nie zmieniono.\n\n" if name == "set_patients" else ""
+    if name == "set_patients":
+        return "**Przyjęto:** " + ", ".join(f"{n} {nowa} (było {stara})" for n, (stara, nowa) in r["zmiany"].items()) \
+            + " [źródło: set_patients()]\n\n"
+    if name not in ("propose_shedding", "propose_restore"):
         return ""
     if name == "propose_restore":
         return (f"**Po dostawie: {r['paliwo_po_dostawie_l']} l, paliwa na {r['czas_do_konca_paliwa_po_h']} h** "
                 "[źródło: propose_restore()]\n\n**Checklista załączeń:**\n"
                 + "\n".join(r["checklista_rozdzielnia"] or ["Nic nie można bezpiecznie załączyć."]) + "\n\n")
+    if r.get("niewykonalne"):
+        n = r["niewykonalne"]
+        return (f"**Nie da się utrzymać zasilania. Odcinanie obwodów tego nie naprawi.** [źródło: propose_shedding()]\n"
+                f"- Pacjenci pobierają {n['pacjenci_kw']} kW. Po odcięciu WSZYSTKICH obwodów priorytetu 2 i 3 zostaje "
+                f"{n['podstawa_po_odcieciu_kw']} kW podstawy, razem {round(n['pacjenci_kw'] + n['podstawa_po_odcieciu_kw'], 1)} kW, "
+                f"a agregaty dają {n['moc_agregatow_kw']} kW.\n"
+                f"- W szczycie (ok. {n['godzina_szczytu']}) brakuje {n['brakuje_kw']} kW. Zabezpieczenie wyłączy agregaty.\n"
+                f"- Agregaty uniosą pacjentów za najwyżej {n['zmiescimy_kw']} kW, czyli ok. {n['zmiescimy_oiom']} na OIOM "
+                f"albo {n['zmiescimy_sor']} na SOR albo {n['zmiescimy_sale']} sal operacyjnych (każda osobno).\n"
+                "- Obwodów priorytetu 1 nie odcinamy. Natychmiast zawiadomić lekarza dyżurnego i kierownika zmiany "
+                "osobiście lub przez gońca [PROCEDURY_SIECIOWE.md §1.4].\n\n")
     auto, doc = [c["id"] for c in r["odciac_bez_zgody_lekarza"]], r["wymaga_decyzji_lekarza"]
-    lines = ["**Plan odciążenia** [źródło: propose_shedding()]", r["uwaga"],
+    lines = ["**Plan odciążenia** [źródło: propose_shedding()]"]
+    if not r["cel_osiagniety"]:  # prąd się mieści, ale paliwa nie starczy do dostawy nawet po maksymalnym odcięciu
+        b = r["bilans_po_planie"]
+        lines.append(f"**Paliwa nie wystarczy do dostawy nawet po odcięciu wszystkiego, co wolno:** wystarczy na "
+                     f"{b['czas_do_konca_paliwa_h']} h, a cel to {r['cel_czas_pracy_h']} h. Plan wydłuża czas pracy, "
+                     "ale trzeba przyspieszyć dostawę i zawiadomić lekarza dyżurnego i kierownika zmiany [PROCEDURY_SIECIOWE.md §1.4].")
+    lines += [r["uwaga"],
              f"- Teraz: {_wariant([])}", f"- Po checkliście: {_wariant(auto)}"]
     if doc:
         lines.append(f"- Ze zgodą lekarza: {_wariant(auto + [d['id'] for d in doc])}")
@@ -129,6 +276,8 @@ def short_result(name: str, r: dict) -> dict:
     """Co z wyniku narzędzia trafia do historii modelu: plan widzi operator, model potrzebuje tylko ID do zapisu."""
     if "blad" in r:
         return r
+    if name == "propose_shedding" and r.get("niewykonalne"):
+        return {"pokazano_operatorowi": True, "nic_nie_da_sie_zrobic": True, "po_zrobione_zapisz": []}
     if name == "propose_shedding":
         return {"pokazano_operatorowi": True, "po_zrobione_zapisz": [c["id"] for c in r["odciac_bez_zgody_lekarza"]],
                 "NIE_zapisuj_bez_zgody_lekarza": [c["id"] for c in r["wymaga_decyzji_lekarza"]]}
@@ -180,20 +329,67 @@ class WyspaAgent:
                 await self.say(session_id, reply["content"])
                 tools.log_blackbox("odpowiedz_agenta", {"tekst": reply["content"]})
                 return PromptResponse(stop_reason="end_turn")
-            pokazane = []
+            pokazane, potrzebny, jest_plan, wyniki = [], False, False, {}
             for call in reply["tool_calls"]:
                 result = await self.run_tool(session_id, call["name"], call["arguments"])
+                if "blad" not in result:
+                    wyniki[call["name"]] = result
                 history.append({"role": "tool", "tool_name": call["name"],
                                 "content": json.dumps(short_result(call["name"], result), ensure_ascii=False)})
-                pokazane.append(final_text(call["name"], result))
+                tekst = final_text(call["name"], result)
+                pokazane.append(tekst)
+                jest_plan = jest_plan or bool(tekst and call["name"] in ("propose_shedding", "propose_restore"))
+                # plan od razu po nowych liczbach pacjentów albo przy przeciążeniu: model go nie zgubi ani nie wymyśli obwodów
+                potrzebny = potrzebny or (call["name"] == "set_patients" and "blad" not in result) or (
+                    call["name"] == "get_status" and str(result.get("uwaga") or "").startswith("PRZECIĄŻENIE"))
+            if potrzebny and not jest_plan:
+                plan = await self.run_tool(session_id, "propose_shedding", {})
+                history.append({"role": "tool", "tool_name": "propose_shedding",
+                                "content": json.dumps(short_result("propose_shedding", plan), ensure_ascii=False)})
+                pokazane.append(final_text("propose_shedding", plan))
+                if "blad" not in plan:
+                    wyniki["propose_shedding"] = plan
             if any(pokazane):  # plan pokazuje kod i kończy turę, bez drugiego wywołania modelu
                 out = "".join(pokazane)
                 await self.say(session_id, out)
                 history.append({"role": "assistant", "content": "Wynik pokazany operatorowi."})
                 tools.log_blackbox("odpowiedz_agenta", {"tekst": out})
+                if "propose_shedding" in wyniki:  # plan już widać; wnioski modelu dochodzą jako osobna wiadomość
+                    zmiany = wyniki["set_patients"]["zmiany"] if "set_patients" in wyniki else None
+                    await self.wnioski(session_id, dane_do_wnioskow(wyniki["propose_shedding"], zmiany))
                 return PromptResponse(stop_reason="end_turn")
         await self.say(session_id, "Przerwano: za dużo kroków narzędzi. Spróbuj zadać pytanie prościej.")
         return PromptResponse(stop_reason="max_turn_requests")
+
+    async def wnioski(self, sid: str, dane: dict) -> None:
+        """Sekcja „Wnioski” modelu po planie. Liczby i ID muszą pochodzić z danych: jedna poprawka, potem cisza.
+        Błąd, timeout albo pusta odpowiedź = pomijamy po cichu (log na stderr; stdout należy do ACP)."""
+        js = json.dumps(dane, ensure_ascii=False, indent=1)
+        messages = [{"role": "system", "content": WNIOSKI_PROMPT}, {"role": "user", "content": "Dane z narzędzi:\n" + js}]
+        for proba in (1, 2):
+            try:
+                tekst = (await asyncio.wait_for(llm_wnioski(messages), WNIOSKI_TIMEOUT_S) or "").strip()
+            except Exception as e:  # także TimeoutError
+                log.warning("wnioski pominięte, błąd modelu (próba %d): %r", proba, e)
+                return
+            tekst = re.sub(r"<think>.*?</think>", "", tekst, flags=re.S).strip()
+            if not tekst:
+                log.warning("wnioski pominięte: pusta odpowiedź (próba %d)", proba)
+                return
+            zle = nieprawidlowe_liczby(tekst, js)
+            if not zle:
+                out = "**Wnioski** (model; liczby sprawdzone z danymi narzędzi)\n" + tekst + "\n\n"
+                await self.say(sid, out)
+                tools.log_blackbox("wnioski_agenta", {"tekst": tekst})
+                return
+            log.warning("wnioski odrzucone (próba %d), liczby spoza danych: %s", proba, zle)
+            tools.log_blackbox("wnioski_odrzucone", {"proba": proba, "liczby": zle, "tekst": tekst})
+            messages = messages[:2] + [
+                {"role": "assistant", "content": tekst},
+                {"role": "user", "content": "Te liczby albo ID obwodów NIE występują w danych: " + ", ".join(zle)
+                 + ". Napisz wnioski jeszcze raz, używając wyłącznie liczb i ID z danych (bez liczenia i zaokrąglania). "
+                 "Gdy nie masz liczby w danych, opisz to słowami."}]
+        log.warning("wnioski pominięte: druga próba też zawiera liczby spoza danych")
 
     async def run_tool(self, sid: str, name: str, args: dict) -> dict:
         call_id = uuid.uuid4().hex[:8]

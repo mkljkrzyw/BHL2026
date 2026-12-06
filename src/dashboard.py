@@ -225,18 +225,26 @@ def html_zdarzenia(wpis: dict) -> str:
             f'<span title="{opis}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{opis}</span></div>')
 
 
-# === 3. SEKCJE EKRANU: każda rysuje jedną część strony ===
+# === 3. SEKCJE EKRANU: każda składa jedną część strony (zbiera HTML, rysuje panel_na_zywo) ===
+
+BUFOR = "_bufor_html"  # klucz w st.session_state: lista kawałków HTML z jednego przebiegu panelu (osobna dla każdej sesji)
+
+
+def _rysuj(kod: str) -> None:
+    """Dokłada kawałek HTML do bufora. Faktyczne rysowanie robi panel_na_zywo, jednym st.html() na końcu."""
+    st.session_state[BUFOR].append(kod)
+
 
 def sekcja_naglowek() -> None:
     """Nazwa panelu i godzina ostatniego odczytu."""
-    st.html(f'''<div class="wx wx-wiersz">
+    _rysuj(f'''<div class="wx wx-wiersz">
   <div style="font-size:26px; font-weight:700;"><span style="color:{ZOLTY};">⚡</span> Wyspa Energetyczna</div>
   <span class="wx-maly">↻ odświeżono {datetime.now():%H:%M:%S}</span>
 </div>''')
 
 
-def sekcja_alarm(s: dict, cfg: dict) -> None:
-    """Czerwony pasek, gdy agregat nie pracuje albo przekracza limit.
+def sekcja_alarm(s: dict, cfg: dict, risk: dict, plan: dict, risk_po: dict) -> None:
+    """Czerwony pasek, gdy agregat nie pracuje, przekracza limit, paliwa nie starczy do dostawy albo trzeba odciąć obwody.
 
     Pola `alarm` i `uwaga` z get_status() (ostrzeżenie backendu, np. o przeciążeniu) pokazujemy, gdy są.
     Gdy backend sam opisał przeciążenie w `uwaga`, nie dokładamy własnego zdania o nim, żeby się nie dublowało.
@@ -254,10 +262,33 @@ def sekcja_alarm(s: dict, cfg: dict) -> None:
         elif not s.get("uwaga") and pracujace[g["id"]]["obciazenie_pct"] > limit_pct:
             komunikaty.append(f"Agregat {g['id']} przeciążony: {pracujace[g['id']]['obciazenie_pct']:.0f}% "
                               f"(limit {limit_pct}%).")
+    dostawa_min, dostawa_max = s["dostawa_paliwa_h"]
+    if s.get("czas_ogranicza") == "paliwo" and s["czas_do_konca_paliwa_h"] < dostawa_max:
+        komunikaty.append(f"PALIWO: starczy na {h(s['czas_do_konca_paliwa_h'])} h, a dostawa może przyjechać dopiero za "
+                          f"{dostawa_min:g}–{dostawa_max:g} h (szansa dotrwania {risk['szansa_dotrwania_pct']:.0f}%).")
+    kroki, pytania = plan["odciac_bez_zgody_lekarza"], plan["wymaga_decyzji_lekarza"]
+    if kroki or pytania:  # plan jest pusty, gdy bilans już się domyka bez odcinania
+        czesci = []
+        if kroki:
+            czesci.append(f"obwody do odcięcia bez zgody lekarza: {len(kroki)} (−{sum(k['kw'] for k in kroki):.0f} kW)")
+        if pytania:
+            czesci.append(f"pytania do lekarza: {len(pytania)}")
+        zdanie = f"ODCIĄŻENIE: {'; '.join(czesci)}; szansa dotrwania {risk['szansa_dotrwania_pct']:.0f}% → {risk_po['szansa_dotrwania_pct']:.0f}%."
+        if not plan["cel_osiagniety"]:
+            zdanie += " Cel nieosiągalny nawet po odcięciu obwodów priorytetu 2 i 3."
+        komunikaty.append(zdanie)
+    # Pasek stoi zawsze i ma stałą wysokość (min-height): bez tego strona skakałaby o jego wysokość przy każdym alarmie.
+    styl = ("display:flex; align-items:center; gap:10px; padding:10px 14px; min-height:104px; box-sizing:border-box; "
+            "border-radius:10px; font-size:14px; line-height:1.45;")
     if komunikaty:
-        st.html(f'''<div class="wx" style="display:flex; align-items:center; gap:10px; padding:10px 14px;
-  border-radius:10px; background:#FCEBEB; border:1px solid {CZERWONY}; color:#791F1F; font-weight:600;">
-  ⚠️ {html.escape(" ".join(komunikaty))}</div>''')
+        _rysuj(f'''<div class="wx" style="{styl} background:#FCEBEB; border:1px solid {CZERWONY}; color:#791F1F; font-weight:600;">
+  <div>⚠️ {"<br>".join(html.escape(k) for k in komunikaty)}</div></div>''')
+    else:
+        najwyzsze = max((g["obciazenie_pct"] for g in s["agregaty"]), default=0)
+        _rysuj(f'''<div class="wx" style="{styl} background:#EAF3DE; border:1px solid {ZIELONY}; color:#27500A;">
+  <span style="font-size:22px; font-weight:700;">✓</span>
+  <div><div style="font-weight:700; font-size:16px;">Brak alarmów</div>
+    <div>Pracują wszystkie agregaty ({len(pracujace)} z {len(cfg["agregaty"])}), najwyższe obciążenie {najwyzsze:.0f}% przy limicie {limit_pct}%.</div></div></div>''')
 
 
 def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
@@ -288,7 +319,7 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
     # Kółko z samego CSS (st.html wycina SVG): conic-gradient maluje łuk do `szansa`%, środek zasłania mniejsze koło.
     luk = f"conic-gradient({kolor_szansy(szansa)} {min(szansa, 100):.1f}%, rgba(128,128,128,0.25) 0)"
 
-    st.html(f'''<div class="wx" style="display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:14px;">
+    _rysuj(f'''<div class="wx" style="display:grid; grid-template-columns:1.3fr 1fr 1fr; gap:14px;">
   <div class="wx-karta" style="display:flex; gap:14px; align-items:center;">
     <div style="width:36px; height:84px; border-radius:7px; border:2px solid rgba(128,128,128,0.6);
                 position:relative; overflow:hidden; flex-shrink:0;">
@@ -296,7 +327,7 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
     </div>
     <div><div class="wx-maly">{podpis_godzin}</div>
       <div style="font-size:34px; font-weight:700; color:{kolor_godzin};">{h(godziny)} h</div>
-      {dopisek}<div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div>
+      <div style="min-height:22px;">{dopisek}</div><div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div>
       {obciazenie_html}</div>
   </div>
   <div class="wx-karta" style="display:flex; gap:14px; align-items:center;">
@@ -337,10 +368,47 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
   </div>
   <span style="width:70px; text-align:right; font-weight:700;">{napis}</span>
 </div>'''
-    st.html(f'''<div class="wx wx-karta">
+    _rysuj(f'''<div class="wx wx-karta">
   <div class="wx-wiersz"><span class="wx-tytul">⚙️ Agregaty</span>
     <span class="wx-maly">kreska: limit {limit_pct}% [PROCEDURY_SIECIOWE.md §3.1]</span></div>
   {paski}
+</div>''')
+
+
+def sekcja_budzet(budzet: dict) -> None:
+    """Budżet mocy: pasek ułożony z warstw szczytu doby na tle limitu 80% i 100% mocy, pod nim co się mieści."""
+    moc, limit = budzet["moc_agregatow_kw"], budzet["limit_bezpieczny_kw"]
+    poziomy, warstwy = budzet["poziomy"], budzet["warstwy_kw"]
+    skala = max(moc, poziomy[2]["kw_szczyt"]) * 1.05  # prawy koniec paska w kW
+    opisy = (("priorytet1", "priorytet 1", KATEGORIE["zycie"][2]), ("priorytet2", "priorytet 2", KATEGORIE["lekarz"][2]),
+             ("priorytet3", "priorytet 3", KATEGORIE["odciecie"][2]), ("pacjenci", "pacjenci", SZARY_TEKST))
+    pasek = "".join(f'<div style="width:{100 * warstwy[k] / skala:.2f}%; background:{kolor};"></div>' for k, _, kolor in opisy)
+    legenda = " &nbsp; ".join(f'<span><span class="wx-legenda" style="background:{kolor};"></span> {nazwa}</span>'
+                              for _, nazwa, kolor in opisy)
+
+    def kreska(kw: float, podpis: str, wys: int) -> str:  # wys: wysokość podpisu nad paskiem, żeby się nie nakładały
+        x = 100 * kw / skala
+        return (f'<div style="position:absolute; left:{x:.2f}%; top:-{wys}px; bottom:-5px; width:2px; background:currentColor;"></div>'
+                f'<div class="wx-maly" style="position:absolute; left:{x:.2f}%; top:-{wys + 21}px; transform:translateX(-100%); '
+                f'padding-right:6px; white-space:nowrap; color:currentColor;">{podpis} {kw:.0f} kW</div>')
+
+    wiersze = ""
+    for pz in poziomy:
+        kolor, status = ((ZIELONY, "mieści się") if pz["miesci_w_limicie"] else
+                         (ZOLTY, "ponad limit 80%, ale pod 100% mocy") if pz["miesci_w_mocy"] else (CZERWONY, "nie mieści się"))
+        wiersze += (f'<div class="wx-wiersz" style="padding:7px 0; border-top:1px solid rgba(128,128,128,0.2);">'
+                    f'<span style="font-weight:600;">{pz["nazwa"]}</span><span>{pz["kw_szczyt"]:.0f} kW w szczycie</span>'
+                    f'<span style="color:{kolor}; font-weight:700; min-width:260px; text-align:right;">{status}</span></div>')
+    _rysuj(f'''<div class="wx wx-karta">
+  <div class="wx-wiersz"><span class="wx-tytul">🔋 Budżet mocy</span><span class="wx-maly">{legenda}</span></div>
+  <div style="position:relative; margin:56px 0 14px;">
+    <div style="display:flex; height:30px; border-radius:6px; overflow:hidden; background:rgba(128,128,128,0.15);">{pasek}</div>
+    {kreska(limit, "limit 80%", 5)}{kreska(moc, "100% mocy", 27)}
+  </div>
+  {wiersze}
+  <div class="wx-maly" style="margin-top:6px; padding-top:8px; border-top:1px solid rgba(128,128,128,0.2);">
+    po poziomie „tylko życie” zostaje zapasu <b>{budzet["zapas_po_poziomie_1_kw"]:.0f} kW</b>:
+    zmieścimy jeszcze sal operacyjnych: <b>{budzet["zmiescimy_sale"]}</b></div>
 </div>''')
 
 
@@ -362,7 +430,7 @@ def sekcja_niepewnosc(risk: dict, s: dict) -> None:
         kolor = ZOLTY  # zależy od tego, kiedy przyjedzie dostawa
 
     os_h = "".join(f"<span>{round(skala * i / 4):g}{' h' if i in (0, 4) else ''}</span>" for i in range(5))
-    st.html(f'''<div class="wx wx-karta">
+    _rysuj(f'''<div class="wx wx-karta">
   <div class="wx-wiersz"><span class="wx-tytul">⏱️ Czy zdążymy przed dostawą?</span>
     <span class="wx-maly"><span class="wx-legenda" style="background:{kolor};"></span> paliwo &nbsp;
       <span class="wx-legenda" style="background:#AFA9EC;"></span> dostawa</span></div>
@@ -425,7 +493,7 @@ def sekcja_pietra(cfg: dict, plan: dict) -> None:
   <div style="flex:1; display:flex; gap:6px; min-width:0;">{klocki}</div>
 </div>'''
 
-    st.html(f'''<div class="wx wx-karta">
+    _rysuj(f'''<div class="wx wx-karta">
   <div class="wx-wiersz" style="margin-bottom:10px;"><span class="wx-tytul">🏥 Rozdzielnie na piętrach</span>
     <span class="wx-maly" style="display:flex; gap:12px; flex-wrap:wrap; justify-content:flex-end;">{legenda}</span></div>
   <div style="display:flex; flex-direction:column; gap:8px;">{wiersze}
@@ -476,7 +544,7 @@ def sekcja_plan(plan: dict, risk: dict, risk_po: dict, bilans_po: dict, cfg: dic
         f'<div class="wx-maly" style="margin-top:6px;{f" color:{CZERWONY}; font-weight:600;" if u.startswith("PILNE") else ""}">ⓘ {u}</div>'
         for u in uwagi)
 
-    st.html(f'''<div class="wx wx-karta">
+    _rysuj(f'''<div class="wx wx-karta">
   <div class="wx-wiersz"><span class="wx-tytul">📋 Plan odciążenia</span>
     <span style="font-size:20px; font-weight:700;"><span style="color:{kolor_szansy(przed)};">{przed:.0f}%</span>
       → <span style="color:{kolor_szansy(po)};">{po:.0f}%</span>
@@ -487,27 +555,32 @@ def sekcja_plan(plan: dict, risk: dict, risk_po: dict, bilans_po: dict, cfg: dic
 </div>''')
 
 
-def sekcja_czarna_skrzynka() -> None:
-    """Ostatnie kroki agenta i symulatora, najnowsze na górze. Starsze schowane pod „Pokaż starsze”."""
+def sekcja_czarna_skrzynka() -> list[dict]:
+    """Ostatnie kroki agenta i symulatora, najnowsze na górze. Zwraca starsze wpisy (te pod „Pokaż starsze”)."""
     wpisy = wczytaj_czarna_skrzynke()
     naglowek = (f'<div class="wx-wiersz" style="margin-bottom:4px;"><span class="wx-tytul">🗃️ Czarna skrzynka</span>'
                 f'<span class="wx-maly">{len(wpisy)} ostatnich wpisów</span></div>')
     if not wpisy:
-        st.html(f'<div class="wx wx-karta">{naglowek}<div class="wx-maly">Brak zdarzeń.</div></div>')
-        return
+        _rysuj(f'<div class="wx wx-karta">{naglowek}<div class="wx-maly">Brak zdarzeń.</div></div>')
+        return []
     widoczne = "".join(html_zdarzenia(w) for w in wpisy[:WIDOCZNE_WPISY])
-    st.html(f'<div class="wx wx-karta">{naglowek}{widoczne}</div>')
-    starsze = wpisy[WIDOCZNE_WPISY:]
-    if starsze:
-        with st.expander(f"Pokaż starsze ({len(starsze)})"):
-            st.html(f'<div class="wx">{"".join(html_zdarzenia(w) for w in starsze)}</div>')
+    _rysuj(f'<div class="wx wx-karta">{naglowek}{widoczne}</div>')
+    return wpisy[WIDOCZNE_WPISY:]  # starsze wpisy rysuje panel_na_zywo pod „Pokaż starsze”, już po głównej ramce
 
 
 # === 4. PANEL NA ŻYWO: fragment, który sam przelicza się co ODSWIEZANIE_S sekund ===
 
 @st.fragment(run_every=ODSWIEZANIE_S)
 def panel_na_zywo() -> None:
-    """Czyta wszystkie dane naraz, a potem rysuje sekcje. Błąd odczytu -> szary napis zamiast czerwonego błędu."""
+    """Czyta wszystkie dane naraz, składa sekcje w jedną ramkę HTML i rysuje ją naraz.
+
+    Jedna ramka zamiast kilkunastu: Streamlit podmienia elementy po kolei, więc gdy zmieniała się liczba sekcji
+    (np. pojawiał się pasek alarmu), strona na chwilę robiła się krótsza i przewinięcie skakało. Teraz zmiana jest atomowa.
+    Błąd odczytu -> szary napis pod tym, co udało się złożyć, zamiast czerwonego błędu.
+    """
+    st.session_state[BUFOR] = []
+    starsze: list[dict] = []
+    blad = None
     try:
         cfg = tools.load_config()
         s = tools.get_status()
@@ -516,16 +589,25 @@ def panel_na_zywo() -> None:
         plan_ids = [c["id"] for c in plan["odciac_bez_zgody_lekarza"]]
         risk_po = tools.risk_until_delivery(plan_ids)
         bilans_po = tools.calc_balance(plan_ids)
+        budzet = tools.power_budget()
 
         sekcja_naglowek()
-        sekcja_alarm(s, cfg)
+        sekcja_alarm(s, cfg, risk, plan, risk_po)
         sekcja_liczby(s, risk, cfg)
+        sekcja_budzet(budzet)
         sekcja_niepewnosc(risk, s)
         sekcja_pietra(cfg, plan)
         sekcja_plan(plan, risk, risk_po, bilans_po, cfg)
-        sekcja_czarna_skrzynka()
+        starsze = sekcja_czarna_skrzynka()
     except Exception as e:
-        st.caption(f"⏳ Odczyt danych w trakcie zapisu, ponowię za {ODSWIEZANIE_S} s. ({type(e).__name__}: {e})")
+        blad = e
+    if st.session_state[BUFOR]:
+        st.html("".join(st.session_state[BUFOR]))  # cały panel jednym elementem
+    if starsze:
+        with st.expander(f"Pokaż starsze ({len(starsze)})"):
+            st.html(f'<div class="wx">{"".join(html_zdarzenia(w) for w in starsze)}</div>')
+    if blad is not None:
+        st.caption(f"⏳ Odczyt danych w trakcie zapisu, ponowię za {ODSWIEZANIE_S} s. ({type(blad).__name__}: {blad})")
 
 # === 5. START: kolejność rysowania strony ===
 
