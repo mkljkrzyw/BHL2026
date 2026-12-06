@@ -1,4 +1,4 @@
-# Wyspa Energetyczna - przygotowanie srodowiska na Windows.
+# Blackout Pilot - przygotowanie srodowiska na Windows.
 # Uruchom w katalogu repo:
 #   powershell -ExecutionPolicy Bypass -File setup.ps1          (venv + pakiety)
 #   powershell -ExecutionPolicy Bypass -File setup.ps1 -Test    (plus tests/test_smoke.py)
@@ -46,10 +46,10 @@ Write-Host "Gotowe. Wpis do $env:USERPROFILE\.jetbrains\acp.json:"
 Write-Host @"
 {
   "agent_servers": {
-    "Wyspa Energetyczna": {
+    "Blackout Pilot": {
       "command": "$PyJson",
       "args": ["$AgentJson"],
-      "env": { "WYSPA_MODEL": "qwen3:14b" }
+      "env": { "BLACKOUT_PILOT_MODEL": "qwen3:14b" }
     }
   }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wyspa Energetyczna — przygotowanie środowiska na macOS/Linux.
+# Blackout Pilot — przygotowanie środowiska na macOS/Linux.
 # Uruchom w katalogu repo:
 #   bash setup.sh          (venv + pakiety)
 #   bash setup.sh --test   (plus tests/test_smoke.py)
@@ -37,10 +37,10 @@ cat <<EOF
 Gotowe. Wpis do ~/.jetbrains/acp.json:
 {
   "agent_servers": {
-    "Wyspa Energetyczna": {
+    "Blackout Pilot": {
       "command": "$PY",
       "args": ["$ROOT/src/agent.py"],
-      "env": { "WYSPA_MODEL": "qwen3:14b" }
+      "env": { "BLACKOUT_PILOT_MODEL": "qwen3:14b" }
     }
   }
 }

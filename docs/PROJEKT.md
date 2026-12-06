@@ -1,4 +1,4 @@
-# Wyspa Energetyczna — problem, pomysł, decyzje
+# Blackout Pilot — problem, pomysł, decyzje
 
 Dokument dla całego zespołu i dla agentów AI, którzy pracują nad osobnymi częściami. Mówi, **co budujemy i dlaczego**. Jak zbudowany jest kod, opisuje [ARCHITEKTURA.md](ARCHITEKTURA.md). Twierdzenia z sekcji 2 czekają na weryfikację w [DO_ZROBIENIA.md](DO_ZROBIENIA.md). W jury nie ma elektryków: mówimy językiem zrozumiałym dla osób od AI i oprogramowania. Zanim zmienisz coś, co dotyka decyzji z sekcji 5, uzgodnij to z zespołem.
 

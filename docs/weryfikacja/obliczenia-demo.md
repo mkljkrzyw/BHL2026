@@ -30,17 +30,17 @@ Jak czytać:
 
 ## 1. Jak uruchomić komendy z tego pliku
 
-Wszystkie komendy uruchamiasz w katalogu `BHL2026` (macOS/Linux). Liczą na **kopii** repo w `/tmp/wyspa-kopia`, więc nie ruszają Twojego `telemetry.db` ani otwartego panelu.
+Wszystkie komendy uruchamiasz w katalogu `BHL2026` (macOS/Linux). Liczą na **kopii** repo w `/tmp/blackout-pilot-kopia`, więc nie ruszają Twojego `telemetry.db` ani otwartego panelu.
 
 Krok 1: zrób kopię i ustaw scenariusz demo (reset + wypadek):
 
 ```bash
-rm -rf /tmp/wyspa-kopia && mkdir /tmp/wyspa-kopia && cp -R src data /tmp/wyspa-kopia/ && .venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import simulator; simulator.reset(); simulator.event('wypadek')" > /dev/null && echo gotowe
+rm -rf /tmp/blackout-pilot-kopia && mkdir /tmp/blackout-pilot-kopia && cp -R src data /tmp/blackout-pilot-kopia/ && .venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/blackout-pilot-kopia/src'); import simulator; simulator.reset(); simulator.event('wypadek')" > /dev/null && echo gotowe
 ```
 
 Kopia bierze `src/` i `data/` z Twojego katalogu, czyli dokładnie to, co masz teraz na dysku, także niezacommitowane zmiany. `runtime/` z bazą powstaje w kopii sam przy pierwszym imporcie `tools`.
 
-Każda następna komenda zaczyna się od `sys.path.insert(0, '/tmp/wyspa-kopia/src')`, czyli importuje `tools.py` z kopii i czyta jej pliki.
+Każda następna komenda zaczyna się od `sys.path.insert(0, '/tmp/blackout-pilot-kopia/src')`, czyli importuje `tools.py` z kopii i czyta jej pliki.
 
 ## 2. Mapa całości: co uruchamia co (plik → funkcja → linia)
 
@@ -67,10 +67,10 @@ Ta sekcja odpowiada na pytanie „co się dzieje, gdy wpisuję zdanie w Air”. 
 ### 2.2. Start: Air uruchamia agenta
 
 1. Air czyta `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i odpala `.venv/bin/python src/agent.py`.
-2. `agent.py` l. 210: `asyncio.run(main())` → l. 205 `main()` → l. 206 `acp.run_agent(WyspaAgent())`. Od tej chwili agent rozmawia z Air przez stdin/stdout (protokół ACP). Dlatego w `agent.py` i `tools.py` nie wolno używać `print()`: wszystko na stdout trafiłoby do protokołu.
-3. Air wywołuje `WyspaAgent.initialize` (l. 110), potem `new_session` (l. 115). Nowa sesja dostaje historię z jedną wiadomością: instrukcją systemową `SYSTEM_PROMPT` (l. 44).
+2. `agent.py` l. 210: `asyncio.run(main())` → l. 205 `main()` → l. 206 `acp.run_agent(BlackoutPilotAgent())`. Od tej chwili agent rozmawia z Air przez stdin/stdout (protokół ACP). Dlatego w `agent.py` i `tools.py` nie wolno używać `print()`: wszystko na stdout trafiłoby do protokołu.
+3. Air wywołuje `BlackoutPilotAgent.initialize` (l. 110), potem `new_session` (l. 115). Nowa sesja dostaje historię z jedną wiadomością: instrukcją systemową `SYSTEM_PROMPT` (l. 44).
 
-### 2.3. Jedna tura rozmowy: `WyspaAgent.prompt` (`agent.py` l. 127–150)
+### 2.3. Jedna tura rozmowy: `BlackoutPilotAgent.prompt` (`agent.py` l. 127–150)
 
 ```
 Ty piszesz w Air
@@ -283,7 +283,7 @@ def total_load_kw(cfg, sc, off=frozenset(), on=frozenset()):
 **Sprawdź:**
 
 ```bash
-.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools; c=tools.load_config(); s=tools.read_scenario(); print('obwody ON:', sum(x['kw'] for x in tools.all_circuits(c) if x['stan']=='ON'), 'kW | pacjenci:', round(tools.patient_load_kw(c,s),1), 'kW | razem:', tools.get_status()['obciazenie_calkowite_kw'], 'kW')"
+.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/blackout-pilot-kopia/src'); import tools; c=tools.load_config(); s=tools.read_scenario(); print('obwody ON:', sum(x['kw'] for x in tools.all_circuits(c) if x['stan']=='ON'), 'kW | pacjenci:', round(tools.patient_load_kw(c,s),1), 'kW | razem:', tools.get_status()['obciazenie_calkowite_kw'], 'kW')"
 ```
 
 Oczekiwane: `obwody ON: 523 kW | pacjenci: 26.4 kW | razem: 549.4 kW`.
@@ -317,7 +317,7 @@ Te 68,7% to obciążenie przy **pełnym** poborze obwodów (`calc_balance`). `ge
 **Sprawdź:**
 
 ```bash
-.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools; print(tools.calc_balance()['agregaty']); print('ręcznie:', round(58 + (68.675-50)/25*24, 1), 'l/h')"
+.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/blackout-pilot-kopia/src'); import tools; print(tools.calc_balance()['agregaty']); print('ręcznie:', round(58 + (68.675-50)/25*24, 1), 'l/h')"
 ```
 
 Oczekiwane: dwa agregaty po `obciazenie_pct: 68.7, spalanie_l_h: 75.9` i `ręcznie: 75.9 l/h`.
@@ -370,7 +370,7 @@ O 7:00 zostaje 82,4 l, a spalanie wynosi 156,8 l/h. Paliwo kończy się po 9 h +
 
 ```bash
 .venv/bin/python -c "
-import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools, forecast
+import sys; sys.path.insert(0, '/tmp/blackout-pilot-kopia/src'); import tools, forecast
 c, s = tools.load_config(), tools.read_scenario(); fuel, t, h = 1300.0, 0.0, 22.0
 while True:
     m = forecast.load_multiplier(h); load = 523*m + 26.4
@@ -425,7 +425,7 @@ Agregat zostaje na 32,0% mocy, więc powyżej minimum 30%.
 
 ```bash
 .venv/bin/python -c "
-import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools
+import sys; sys.path.insert(0, '/tmp/blackout-pilot-kopia/src'); import tools
 c = tools.load_config(); order = sorted([x for x in tools.all_circuits(c) if x['priorytet'] > 1], key=lambda x: (-x['priorytet'], x['waga'])); acc = []
 for x in order[:9]:
     acc.append(x['id']); b = tools.calc_balance(acc)
@@ -458,7 +458,7 @@ N = 10 000 losowań, ziarno 42, więc wynik jest za każdym razem ten sam. Szans
 
 ```bash
 .venv/bin/python -c "
-import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools
+import sys; sys.path.insert(0, '/tmp/blackout-pilot-kopia/src'); import tools
 A = ['P0-PRALNIA','P1-KLIMA','P2-KLIMA','P3-KLIMA','P0-WINDY','P3-REZON']; D = ['P2-PLANOWE','P0-KUCHNIA','P2-STERYL']
 for name, off in [('po wypadku', []), ('po checkliście', A), ('plus lekarz', A + D)]:
     r = tools.risk_until_delivery(off); rt = r['czas_nominalny_h']
@@ -474,7 +474,7 @@ Poniższy skrypt liczy wszystko od nowa. Ma własną interpolację, własną pę
 
 ```bash
 .venv/bin/python -c "
-import sys, yaml, random, re; K = '/tmp/wyspa-kopia'; sys.path.insert(0, K + '/src')
+import sys, yaml, random, re; K = '/tmp/blackout-pilot-kopia'; sys.path.insert(0, K + '/src')
 cfg = yaml.safe_load(open(K + '/data/grid_config.yaml')); circ = [c for f in cfg['pietra'] for c in f['obwody']]
 r = cfg['obciazenie_na_pacjenta_kw']; pat = 4*r['OIOM'] + 14*r['SOR'] + 2*r['blok_operacyjny_sala']
 pts = sorted((float(k), float(v)) for k, v in cfg['agregaty'][0]['spalanie_l_h'].items())
@@ -528,5 +528,5 @@ Czasy zgadzają się co do setnej. Szansa różni się o 0,2 punktu procentowego
 ## 11. Sprzątanie
 
 ```bash
-rm -rf /tmp/wyspa-kopia
+rm -rf /tmp/blackout-pilot-kopia
 ```

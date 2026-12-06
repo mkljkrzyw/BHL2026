@@ -1,4 +1,4 @@
-# Wyspa Energetyczna: zależności Pythona (3.12).
+# Blackout Pilot: zależności Pythona (3.12).
 # Instalacja: setup.ps1 (Windows) albo setup.sh (macOS/Linux), patrz README.
 # Wersje sprawdzone test_smoke.py 5.12.2026. Górne granice chronią przed zmianą API w nowej wersji głównej.
 

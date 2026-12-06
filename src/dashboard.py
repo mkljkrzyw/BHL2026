@@ -103,7 +103,7 @@ CSS = f"""<style>
 </style>"""
 
 
-st.set_page_config(page_title="Wyspa Energetyczna", layout="wide", initial_sidebar_state="auto")  # auto: zwinięty na telefonie
+st.set_page_config(page_title="Blackout Pilot", layout="wide", initial_sidebar_state="auto")  # auto: zwinięty na telefonie
 st.html(CSS)  # sam <style>: Streamlit dokłada go do strony, nie zajmuje miejsca
 
 
@@ -263,7 +263,7 @@ def _rysuj(kod: str) -> None:
 def sekcja_naglowek() -> None:
     """Nazwa panelu i godzina ostatniego odczytu."""
     _rysuj(f'''<div class="wx wx-wiersz">
-  <div class="wx-tytul-panelu" style="font-size:26px; font-weight:700;"><span style="color:{ZOLTY};">⚡</span> Wyspa Energetyczna</div>
+  <div class="wx-tytul-panelu" style="font-size:26px; font-weight:700;"><span style="color:{ZOLTY};">⚡</span> Blackout Pilot</div>
   <span class="wx-maly">↻ odświeżono {datetime.now():%H:%M:%S}</span>
 </div>''')
 

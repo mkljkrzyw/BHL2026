@@ -2,7 +2,7 @@
 
 Instrukcje dla każdego asystenta AI w tym repo (Copilot, Claude Code, Junie, Cursor). Odpowiadaj po polsku.
 
-Projekt: „Wyspa Energetyczna”, lokalny agent AI dla dyżurnego elektryka szpitala w blackoucie (BHL 2026). Czterech ludzi pracuje równolegle, a każdy musi rozumieć każdą linijkę, która trafia do repo. Dlatego obowiązuje poniższy protokół.
+Projekt: „Blackout Pilot”, lokalny agent AI dla dyżurnego elektryka szpitala w blackoucie (BHL 2026). Czterech ludzi pracuje równolegle, a każdy musi rozumieć każdą linijkę, która trafia do repo. Dlatego obowiązuje poniższy protokół.
 
 - Po co projekt istnieje i co ustaliliśmy: [PROJEKT.md](docs/PROJEKT.md) (decyzje D1–D16, pakiety P1–P7).
 - Jak kod jest zbudowany, API narzędzi, pułapki: [ARCHITEKTURA.md](docs/ARCHITEKTURA.md). Przeczytaj przed każdą propozycją zmiany w kodzie.

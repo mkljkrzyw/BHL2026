@@ -1,4 +1,4 @@
-# Wyspa Energetyczna
+# Blackout Pilot
 
 Lokalny agent AI, który podczas wielodniowego blackoutu pomaga dyżurnemu elektrykowi szpitala zdecydować, co odciąć, gdy rośnie obciążenie albo kończy się paliwo. Działa w pełni offline: model językowy z Ollamy, rozmowa w JetBrains IDE przez ACP (wtyczka Air).
 
@@ -221,7 +221,7 @@ Bez włączania venv działa to samo z pełną ścieżką: `.venv\Scripts\python
 
 Agent z prawdziwym modelem potrzebuje [Ollamy](https://ollama.com/download) (osobna instalacja, nie pakiet Pythona), a potem `ollama pull qwen3:14b`.
 
-Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i wybierz agenta „Wyspa Energetyczna” w Air. IDE samo uruchamia `agent.py` przez Pythona z `.venv`, więc do tego venv nie trzeba włączać.
+Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i wybierz agenta „Blackout Pilot” w Air. IDE samo uruchamia `agent.py` przez Pythona z `.venv`, więc do tego venv nie trzeba włączać.
 
 ## Scenariusz demo
 

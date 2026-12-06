@@ -1,4 +1,4 @@
-# Architektura kodu — Wyspa Energetyczna
+# Architektura kodu — Blackout Pilot
 
 Opis stanu kodu na 5.12.2026 (szkielet v0.1). Dla ludzi i dla agentów AI, którzy pracują nad osobnymi częściami. Dlaczego projekt istnieje i co ustaliliśmy, opisuje [PROJEKT.md](PROJEKT.md). Ten plik mówi, **jak kod jest zbudowany i jak go zmieniać, żeby niczego nie zepsuć**.
 
@@ -155,12 +155,12 @@ Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`,
 
 ## 5. `agent.py` — ACP i pętla modelu
 
-- Biblioteka: `agent-client-protocol` 1.1 (import `acp`), `acp.run_agent(WyspaAgent())`.
+- Biblioteka: `agent-client-protocol` 1.1 (import `acp`), `acp.run_agent(BlackoutPilotAgent())`.
 - Zaimplementowane metody ACP: `initialize`, `new_session`, `prompt`, `cancel`. Brak `load_session` i trybów.
 - `prompt()`: dokleja wiadomość do historii sesji (w pamięci, `self.sessions[sid]`), potem do `MAX_STEPS = 8` razy: `llm_chat(history)` → jeśli są `tool_calls`, uruchamia narzędzia i dokleja wyniki jako `role: tool`. Jeśli ich nie ma, wysyła tekst do IDE i kończy.
 - Każde narzędzie w IDE to `ToolCallStart` (`in_progress`), a potem `ToolCallProgress` (`completed`/`failed`) z wynikiem JSON w treści.
 - `commit_switching`: buduje diff przez `tools.build_state_change`, wysyła `request_permission` z `FileEditToolCallContent` (ścieżka, stary i nowy tekst) i opcjami Zatwierdź/Odrzuć. Zapisuje tylko po `approve`.
-- Model: zmienna środowiskowa `WYSPA_MODEL`, domyślnie `qwen3:14b`. `think=False`, `temperature=0.1`.
+- Model: zmienna środowiskowa `BLACKOUT_PILOT_MODEL`, domyślnie `qwen3:14b`. `think=False`, `temperature=0.1`.
 - Prompt systemowy: `SYSTEM_PROMPT`. Zasady cytowania, kolejność narzędzi, zakaz odcinania obwodów lekarskich, zapis stanu dopiero po „zrobione”.
 
 **Bezwzględne:** stdout należy do protokołu ACP. Żadnego `print()` w `agent.py` ani w modułach, które importuje (`tools`, `forecast`, `montecarlo`). Logi przez `logging` na stderr.
