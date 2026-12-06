@@ -195,7 +195,7 @@ Każdy pakiet ma właściciela plików. Dwie osoby nie edytują tego samego plik
 | **P2 Dane realne** | `grid_config.yaml`, `README.md` (sekcja danych) | Prawdziwa karta katalogowa agregatu (spalanie 25/50/75/100%), moce urządzeń OIOM i sali operacyjnej, źródła | Brak „DO UZUPEŁNIENIA” w README | — |
 | **P3 Prognoza ML** | `src/forecast.py`, `data/` | Wyciąg profilu szpitala z DOE do `data/hospital_load_profile.csv`, model scikit-learn, błąd prognozy | `load_multiplier()` zwraca prognozę z modelu; błąd zapisany dla Monte Carlo | — |
 | **P4 Monte Carlo + ML** | `src/montecarlo.py` | Dodanie błędu prognozy jako trzeciej niepewności | Test przechodzi, wynik w panelu | P3 |
-| **P5 Panel** | `src/dashboard.py` | Czytelny widok na rzutnik: duże liczby, schemat pięter, histogram Monte Carlo | Wygląda dobrze na 1920×1080 obok Air | — |
+| **P5 Panel** | `src/dashboard.py` | Czytelny widok na rzutnik: duże liczby, schemat pięter, pasek Monte Carlo (p10–p90 na tle okna dostawy) | Wygląda dobrze na 1920×1080 obok Air | — |
 | **P6 Procedury** | `PROCEDURY_SIECIOWE.md` | Dopracowanie procedur (np. zatrucie CO przy agregacie, tankowanie) w formacie `§x.y.` | Agent cytuje właściwe § w demo | — |
 | **P7 Prezentacja** | slajdy, nagranie | 5 slajdów: problem, rozwiązanie, demo, architektura, rozwój; nagranie zapasowe | Wysłane do 11:45 | P1 |
 

@@ -236,16 +236,22 @@ def sekcja_naglowek() -> None:
 
 
 def sekcja_alarm(s: dict, cfg: dict) -> None:
-    """Czerwony pasek, gdy agregat nie pracuje albo przekracza limit. Plus pole `alarm`, jeśli doda je agent."""
+    """Czerwony pasek, gdy agregat nie pracuje albo przekracza limit.
+
+    Pola `alarm` i `uwaga` z get_status() (ostrzeżenie backendu, np. o przeciążeniu) pokazujemy, gdy są.
+    Gdy backend sam opisał przeciążenie w `uwaga`, nie dokładamy własnego zdania o nim, żeby się nie dublowało.
+    """
     limit_pct = cfg["szpital"]["bezpieczne_obciazenie_agregatu_pct"]
     pracujace = {g["id"]: g for g in s["agregaty"]}
     komunikaty = []
     if s.get("alarm"):  # to pole może dodać osoba od agenta; dopóki go nie ma, nic nie pokazujemy
         komunikaty.append(str(s["alarm"]))
+    if s.get("uwaga"):  # ostrzeżenie z tools.get_status(), np. „PRZECIĄŻENIE: … odciąć co najmniej X kW”
+        komunikaty.append(str(s["uwaga"]))
     for g in cfg["agregaty"]:
         if g["id"] not in pracujace:
             komunikaty.append(f"Awaria agregatu {g['id']}.")
-        elif pracujace[g["id"]]["obciazenie_pct"] > limit_pct:
+        elif not s.get("uwaga") and pracujace[g["id"]]["obciazenie_pct"] > limit_pct:
             komunikaty.append(f"Agregat {g['id']} przeciążony: {pracujace[g['id']]['obciazenie_pct']:.0f}% "
                               f"(limit {limit_pct}%).")
     if komunikaty:
@@ -263,6 +269,15 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
     kolor_paliwa = CZERWONY if godziny < dostawa_min else ZOLTY if godziny < dostawa_max else ZIELONY
     kolor_godzin = CZERWONY if godziny < dostawa_max else "inherit"  # nie dotrwamy do najpóźniejszej dostawy
 
+    # Co kończy czas pracy: pole `czas_ogranicza` z get_status(). Brak pola = stary backend, liczymy, że paliwo.
+    ogranicza = s.get("czas_ogranicza", "paliwo")
+    podpis_godzin, dopisek = {
+        "przeciazenie": ("agregaty wytrzymają", f'<div style="color:{CZERWONY}; font-weight:600;">'
+                                                'ogranicza: przeciążenie, nie paliwo</div>'),
+        "brak_agregatow": ("żaden agregat nie pracuje", ""),
+        "horyzont_14_dni": ("paliwa starczy na ponad", ""),
+    }.get(ogranicza, ("paliwa starczy na", ""))
+
     szansa = risk["szansa_dotrwania_pct"]
     # Kółko z samego CSS (st.html wycina SVG): conic-gradient maluje łuk do `szansa`%, środek zasłania mniejsze koło.
     luk = f"conic-gradient({kolor_szansy(szansa)} {min(szansa, 100):.1f}%, rgba(128,128,128,0.25) 0)"
@@ -273,9 +288,9 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
                 position:relative; overflow:hidden; flex-shrink:0;">
       <div style="position:absolute; bottom:0; left:0; right:0; height:{napelnienie}%; background:{kolor_paliwa};"></div>
     </div>
-    <div><div class="wx-maly">paliwa starczy na</div>
+    <div><div class="wx-maly">{podpis_godzin}</div>
       <div style="font-size:34px; font-weight:700; color:{kolor_godzin};">{h(godziny)} h</div>
-      <div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div></div>
+      {dopisek}<div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div></div>
   </div>
   <div class="wx-karta" style="display:flex; gap:14px; align-items:center;">
     <div style="position:relative; width:84px; height:84px; flex-shrink:0;">
