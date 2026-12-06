@@ -376,37 +376,35 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
 
 
 def sekcja_budzet(budzet: dict) -> None:
-    """Budżet mocy: pasek ułożony z warstw szczytu doby na tle limitu 80% i 100% mocy, pod nim co się mieści."""
+    """Budżet mocy: trzy kafelki (po jednym na poziom odcinania), każdy ze wskaźnikiem zajętości mocy agregatów."""
     moc, limit = budzet["moc_agregatow_kw"], budzet["limit_bezpieczny_kw"]
-    poziomy, warstwy = budzet["poziomy"], budzet["warstwy_kw"]
-    skala = max(moc, poziomy[2]["kw_szczyt"]) * 1.05  # prawy koniec paska w kW
-    opisy = (("priorytet1", "priorytet 1", KATEGORIE["zycie"][2]), ("priorytet2", "priorytet 2", KATEGORIE["lekarz"][2]),
-             ("priorytet3", "priorytet 3", KATEGORIE["odciecie"][2]), ("pacjenci", "pacjenci", SZARY_TEKST))
-    pasek = "".join(f'<div style="width:{100 * warstwy[k] / skala:.2f}%; background:{kolor};"></div>' for k, _, kolor in opisy)
-    legenda = " &nbsp; ".join(f'<span><span class="wx-legenda" style="background:{kolor};"></span> {nazwa}</span>'
-                              for _, nazwa, kolor in opisy)
-
-    def kreska(kw: float, podpis: str, wys: int) -> str:  # wys: wysokość podpisu nad paskiem, żeby się nie nakładały
-        x = 100 * kw / skala
-        return (f'<div style="position:absolute; left:{x:.2f}%; top:-{wys}px; bottom:-5px; width:2px; background:currentColor;"></div>'
-                f'<div class="wx-maly" style="position:absolute; left:{x:.2f}%; top:-{wys + 21}px; transform:translateX(-100%); '
-                f'padding-right:6px; white-space:nowrap; color:currentColor;">{podpis} {kw:.0f} kW</div>')
-
-    wiersze = ""
-    for pz in poziomy:
-        kolor, status = ((ZIELONY, "mieści się") if pz["miesci_w_limicie"] else
-                         (ZOLTY, "ponad limit 80%, ale pod 100% mocy") if pz["miesci_w_mocy"] else (CZERWONY, "nie mieści się"))
-        wiersze += (f'<div class="wx-wiersz" style="padding:7px 0; border-top:1px solid rgba(128,128,128,0.2);">'
-                    f'<span style="font-weight:600;">{pz["nazwa"]}</span><span>{pz["kw_szczyt"]:.0f} kW w szczycie</span>'
-                    f'<span style="color:{kolor}; font-weight:700; min-width:260px; text-align:right;">{status}</span></div>')
+    limit_pct = round(100 * limit / moc) if moc > 0 else 0
+    kreska = (f'<div style="position:absolute; left:{limit_pct}%; top:-3px; bottom:-3px; width:2px; background:currentColor;"></div>'
+              if moc > 0 else "")
+    kafelki = ""
+    for pz in budzet["poziomy"]:
+        kw = pz["kw_szczyt"]
+        if moc > 0:
+            wypelnienie, zajete = min(100.0, 100 * kw / moc), f"{100 * kw / moc:.0f}% mocy"
+        else:  # oba agregaty nie działają: nie ma do czego liczyć procentu
+            wypelnienie, zajete = 100.0, "brak mocy agregatów"
+        if pz["miesci_w_limicie"]:
+            kolor, opis = ZIELONY, "mieści się"
+        elif pz["miesci_w_mocy"]:
+            kolor, opis = ZOLTY, f"ponad limit {limit_pct}%"
+        else:
+            kolor, opis = CZERWONY, f"brakuje {kw - moc:.0f} kW"
+        kafelki += (f'<div style="background:rgba(128,128,128,0.08); border-radius:8px; padding:12px;">'
+                    f'<div class="wx-maly">{pz["nazwa"]}</div>'
+                    f'<div style="font-size:24px; font-weight:600; line-height:1.3;">{kw:.0f} kW</div>'
+                    f'<div style="position:relative; height:10px; background:rgba(128,128,128,0.2); border-radius:5px; margin:8px 0 6px;">'
+                    f'<div style="width:{wypelnienie:.1f}%; height:100%; background:{kolor}; border-radius:5px;"></div>{kreska}</div>'
+                    f'<div style="font-size:13px; font-weight:600; color:{kolor};">{zajete} · {opis}</div></div>')
     _rysuj(f'''<div class="wx wx-karta">
-  <div class="wx-wiersz"><span class="wx-tytul">🔋 Budżet mocy</span><span class="wx-maly">{legenda}</span></div>
-  <div style="position:relative; margin:56px 0 14px;">
-    <div style="display:flex; height:30px; border-radius:6px; overflow:hidden; background:rgba(128,128,128,0.15);">{pasek}</div>
-    {kreska(limit, "limit 80%", 5)}{kreska(moc, "100% mocy", 27)}
-  </div>
-  {wiersze}
-  <div class="wx-maly" style="margin-top:6px; padding-top:8px; border-top:1px solid rgba(128,128,128,0.2);">
+  <div class="wx-wiersz"><span class="wx-tytul">🔋 Budżet mocy</span>
+    <span class="wx-maly">szczyt doby{f", kreska: limit {limit_pct}% [PROCEDURY_SIECIOWE.md §3.1]" if moc > 0 else ""}</span></div>
+  <div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; margin:12px 0;">{kafelki}</div>
+  <div class="wx-maly" style="padding-top:8px; border-top:1px solid rgba(128,128,128,0.2);">
     po poziomie „tylko życie” zostaje zapasu <b>{budzet["zapas_po_poziomie_1_kw"]:.0f} kW</b>:
     zmieścimy jeszcze sal operacyjnych: <b>{budzet["zmiescimy_sale"]}</b></div>
 </div>''')
