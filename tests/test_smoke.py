@@ -630,6 +630,42 @@ def test_system_prompt_role():
     print("OK prompt systemowy: rola inżyniera działu technicznego")
 
 
+def test_panel_hosting_sessions():
+    """Panel na hostingu: każda sesja ma własny scenariusz od stanu „po wypadku”, suwak jednej osoby nie zmienia
+    drugiej, a wspólna baza telemetry.db zostaje nietknięta. Bez zmiennej panel dalej zapisuje do bazy."""
+    import os
+    from streamlit.testing.v1 import AppTest
+
+    def godziny(at) -> str:  # duża liczba godzin paliwa z karty zbiornika w HTML panelu
+        panel = next(e.proto.body for e in at.get("html") if "wx-panel" in e.proto.body)
+        return re.search(r'font-size:34px[^>]*>([\d,]+) h<', panel).group(1)
+
+    simulator.reset()  # baza bez wypadku: sesje na hostingu mają startować od wypadku, nie od bazy
+    baza_przed = tools.read_scenario()
+    os.environ["BLACKOUT_PILOT_HOSTING"] = "1"
+    try:
+        a = AppTest.from_file(str(BASE / "dashboard.py"), default_timeout=60).run()
+        b = AppTest.from_file(str(BASE / "dashboard.py"), default_timeout=60).run()
+        assert not a.exception and not b.exception, (a.exception, b.exception)
+        for at in (a, b):
+            sc = at.session_state["_scenariusz_sesji"]
+            assert (sc["pacjenci_OIOM"], sc["pacjenci_SOR"], sc["sale_blok"]) == (4, 14, 2), sc
+        start = godziny(b)
+        a.slider(key="paliwo_l").set_value(0).run()
+        b.run()
+        assert a.session_state["_scenariusz_sesji"]["paliwo_l"] == 0 and godziny(a) == "0,0", godziny(a)
+        assert b.session_state["_scenariusz_sesji"]["paliwo_l"] == 1300 and godziny(b) == start, godziny(b)
+        assert tools.read_scenario() == baza_przed, "na hostingu panel nie może zapisywać do telemetry.db"
+    finally:
+        del os.environ["BLACKOUT_PILOT_HOSTING"]
+    lokalnie = AppTest.from_file(str(BASE / "dashboard.py"), default_timeout=60).run()
+    lokalnie.slider(key="paliwo_l").set_value(500).run()
+    assert tools.read_scenario()["paliwo_l"] == 500, "lokalnie suwak zapisuje do wspólnej bazy jak dotąd"
+    simulator.reset()
+    simulator.event("wypadek")
+    print(f"OK hosting: dwie sesje niezależne (paliwo 0 → 0,0 h, druga dalej {start} h), baza bez zmian; lokalnie zapis do bazy")
+
+
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
@@ -666,4 +702,5 @@ if __name__ == "__main__":
     test_wnioski_nie_po_bledzie()
     test_walidator_liczb()
     test_system_prompt_role()
+    test_panel_hosting_sessions()
     test_stdio_handshake()

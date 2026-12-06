@@ -19,6 +19,7 @@ import tools
 
 TICK_S = 2.0
 SIM_MINUTES_PER_TICK = 2.0  # 2 s rzeczywiste = 2 min symulacji
+WYPADEK = {"pacjenci_OIOM": 4, "pacjenci_SOR": 14, "sale_blok": 2}  # wypadek masowy; panel na hostingu startuje od niego
 
 
 def reset():
@@ -29,7 +30,7 @@ def reset():
 
 def event(name: str):
     if name == "wypadek":
-        sc = tools.write_scenario(pacjenci_OIOM=4, pacjenci_SOR=14, sale_blok=2)
+        sc = tools.write_scenario(**WYPADEK)
     elif name == "awaria_B":
         sc = tools.write_scenario(agregat_B_sprawny=0)
     else:

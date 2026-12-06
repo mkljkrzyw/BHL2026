@@ -3,6 +3,8 @@
 Co 2 s czyta te same pliki co agent (grid_config.yaml, telemetry.db, blackbox.jsonl) i pokazuje stan szpitala.
 Nie używa modelu AI (decyzja D11): wszystkie liczby liczy tools.py.
 Jedyny zapis: suwaki „co jeśli” -> tools.write_scenario(), i tylko po ruchu człowieka.
+Na hostingu (zmienna BLACKOUT_PILOT_HOSTING=1) każda sesja przeglądarki ma własny scenariusz w pamięci, startuje
+od stanu „po wypadku” i nie zapisuje nic do telemetry.db. Lokalnie obok Air wszyscy widzą wspólną bazę.
 
 Wygląd: suwaki w pasku bocznym po lewej (stoi w miejscu przy przewijaniu), a obok sekcje rysowane jako HTML
 przez st.html(). Kolor niesie znaczenie: czerwony = źle, żółty = na granicy, zielony = dobrze.
@@ -13,10 +15,12 @@ Uruchom:  .venv/bin/streamlit run src/dashboard.py          (macOS/Linux)
 """
 import html
 import json
+import os
 from datetime import datetime
 
 import streamlit as st
 
+import simulator  # stała WYPADEK: od niej startuje panel na hostingu
 import tools
 
 
@@ -117,6 +121,26 @@ def h(liczba: float) -> str:
     return f"{liczba:.1f}".replace(".", ",")
 
 
+# === 0. TRYB HOSTINGU: każdy użytkownik ma własny scenariusz ===
+
+HOSTING = os.environ.get("BLACKOUT_PILOT_HOSTING") == "1"
+SCENARIUSZ_SESJI = "_scenariusz_sesji"  # klucz w st.session_state (osobny dla każdej karty przeglądarki)
+
+
+def podepnij_scenariusz() -> None:
+    """Na hostingu kieruje odczyt i zapis scenariusza w tools.py do scenariusza tej sesji. Lokalnie nic nie robi.
+
+    Wołana na początku KAŻDEGO przebiegu: całej strony, odświeżanego fragmentu i zapisu suwaka. Streamlit może
+    wykonać przebieg innej osoby w tym samym wątku, więc nie zakładamy, że raz podpięty scenariusz zostanie.
+    """
+    if not HOSTING:
+        return
+    if SCENARIUSZ_SESJI not in st.session_state:  # pierwsze wejście: stan bazowy + wypadek masowy
+        start = {**tools.load_baseline()[0], **simulator.WYPADEK}
+        st.session_state[SCENARIUSZ_SESJI] = {k: float(v) for k, v in start.items()}
+    tools.ustaw_scenariusz_sesji(st.session_state[SCENARIUSZ_SESJI])
+
+
 # === 1. SUWAKI „CO JEŚLI”: pasek boczny, poza odświeżaniem ===
 
 # Zwykłe suwaki: klucz w telemetry.db -> (podpis, minimum, maksimum, krok). :material/...: to ikony wbudowane w Streamlit.
@@ -138,6 +162,7 @@ def wczytaj_suwaki(sc: dict) -> None:
 
 def zapisz_suwak(klucz: str) -> None:
     """Streamlit woła ją TYLKO wtedy, gdy człowiek ruszył suwak `klucz`. Zapisuje do bazy tylko tę jedną wartość."""
+    podepnij_scenariusz()  # callback biegnie przed resztą strony: na hostingu zapis idzie do scenariusza tej sesji
     wartosc = st.session_state[klucz]
     if klucz == "dostawa":  # suwak z dwoma uchwytami: (od, do)
         tools.write_scenario(dostawa_min_h=wartosc[0], dostawa_max_h=wartosc[1])
@@ -156,7 +181,10 @@ def sidebar_suwaki() -> None:
                   on_change=zapisz_suwak, args=("agregat_B_sprawny",))
         st.slider(":material/local_shipping: Dostawa paliwa za [h]", 0.0, 48.0, step=0.5, key="dostawa",
                   on_change=zapisz_suwak, args=("dostawa",))
-        st.caption("Suwaki pokazują stan z chwili ostatniego ruchu. Aktualne liczby są na panelu.")
+        if HOSTING:
+            st.caption("Tryb pokazowy: Twoje zmiany widzisz tylko Ty. Odśwież stronę, żeby wrócić do stanu po wypadku.")
+        else:
+            st.caption("Suwaki pokazują stan z chwili ostatniego ruchu. Aktualne liczby są na panelu.")
 
 
 # === 2. CZARNA SKRZYNKA: odczyt pliku i zamiana wpisów na zdania ===
@@ -615,6 +643,7 @@ def panel_na_zywo() -> None:
     (np. pojawiał się pasek alarmu), strona na chwilę robiła się krótsza i przewinięcie skakało. Teraz zmiana jest atomowa.
     Błąd odczytu -> szary napis pod tym, co udało się złożyć, zamiast czerwonego błędu.
     """
+    podepnij_scenariusz()  # fragment co 2 s biegnie sam, bez reszty strony
     st.session_state[BUFOR] = []
     starsze: list[dict] = []
     blad = None
@@ -648,5 +677,6 @@ def panel_na_zywo() -> None:
 
 # === 5. START: kolejność rysowania strony ===
 
+podepnij_scenariusz()
 sidebar_suwaki()
 panel_na_zywo()

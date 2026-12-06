@@ -208,6 +208,15 @@ Bez włączania venv działa to samo z pełną ścieżką: `.venv\Scripts\python
 
 `streamlit run` zajmuje terminal, dopóki panel działa (zatrzymanie: `Ctrl+C`). Do kolejnych komend otwórz drugi terminal.
 
+**Panel na hostingu (tryb pokazowy).** Gdy panel jest wystawiony publicznie, ustaw zmienną `BLACKOUT_PILOT_HOSTING=1` (na Streamlit Community Cloud: w Secrets wpis `BLACKOUT_PILOT_HOSTING = "1"`). Wtedy każda otwarta karta przeglądarki ma własny scenariusz w pamięci, startujący od stanu po wypadku masowym. Suwaki jednej osoby nie zmieniają panelu innych, a `runtime/telemetry.db` zostaje nietknięta. Odświeżenie strony wraca do stanu po wypadku. Lokalnie, bez tej zmiennej, panel dalej czyta i zapisuje wspólną bazę, którą widzą agent i symulator.
+
+```powershell
+$env:BLACKOUT_PILOT_HOSTING = "1"; streamlit run src/dashboard.py   # Windows
+```
+```bash
+BLACKOUT_PILOT_HOSTING=1 streamlit run src/dashboard.py              # macOS/Linux
+```
+
 ### 4. Model i IDE
 
 Agent z prawdziwym modelem potrzebuje [Ollamy](https://ollama.com/download) (osobna instalacja, nie pakiet Pythona), a potem `ollama pull qwen3:14b`.
