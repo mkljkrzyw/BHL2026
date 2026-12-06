@@ -105,7 +105,7 @@ def test_doctor_consent():
 
 
 def test_overload():
-    """Awaria B przy wypadku: jeden agregat na 137% mocy nie pociągnie szpitala, więc czas paliwa i szansa to 0.
+    """Awaria B przy wypadku: jeden agregat na ok. 109% mocy (437 kW) nie pociągnie szpitala, więc czas paliwa i szansa to 0.
     Do tego: krzywa spalania nie jest ucięta na 100%, komunikat PRZECIĄŻENIE i pilny plan odcięć,
     get_status pokazuje agregaty przy obciążeniu „teraz” (to samo, którym liczy się spalanie)."""
     gen = tools.load_config()["agregaty"][0]

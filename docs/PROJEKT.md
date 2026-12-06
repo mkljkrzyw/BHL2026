@@ -94,7 +94,7 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
 
 - **c) Jaka jest szansa, że dotrwamy do dostawy?** (Monte Carlo, `montecarlo.py`)
   - Nie wiemy dokładnie, kiedy przyjedzie cysterna (podano tylko przedział 12–16 h) ani ile naprawdę pali stary agregat w mrozie.
-  - Komputer przelicza scenariusz 10 000 razy, za każdym razem losując czas dostawy z podanego przedziału i spalanie ±7% wokół karty. Wynik to odsetek przeliczeń, w których paliwa starczyło.
+  - Komputer przelicza scenariusz 10 000 razy, za każdym razem losując czas dostawy z podanego przedziału i spalanie w granicach tolerancji karty producenta (do +5%). Wynik to odsetek przeliczeń, w których paliwa starczyło.
   - Przykład: **0%**. W żadnym z 10 000 wariantów nie dotrwamy.
 
 **Krok 3. Plan odciążenia** (narzędzie `propose_shedding()`)
@@ -134,7 +134,7 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
 
 ### 4.3 Trzy rodzaje AI (odpowiedź na „to tylko LLM ze skryptami”)
 - **LLM (qwen3:14b):** rozumie chaotyczny komunikat, wybiera narzędzia, tłumaczy plan i cytuje źródła.
-- **Prognoza obciążenia:** profil dobowy szpitala, docelowo model scikit-learn uczony na danych DOE.
+- **Prognoza obciążenia:** profil dobowy szpitali z NREL ComStock 2025 (szpitale w Michigan), docelowo model scikit-learn uczony na tych danych.
 - **Symulacja ryzyka (Monte Carlo):** 10 000 scenariuszy z niepewną dostawą i spalaniem, w wyniku szansa w %.
 
 Dlaczego nie sam skrypt: skrypt nie zrozumie „przyjeżdża 20 rannych, cysterna jutro wieczorem, może później”, nie znajdzie procedury i nie zada lekarzowi właściwego pytania. Dlaczego nie sam LLM: liczyłby z głowy i zmyślał.
@@ -205,7 +205,7 @@ Kolejność, gdy brakuje czasu: P1 → P2 → P5 → P3 → P4 → P6. Jeśli o 
 
 - **Osobny węzeł awaryjny:** mały komputer na własnym UPS, w odseparowanej sieci, poza główną serwerownią. Agent figuruje w rejestrze jako odbiornik „nie odcinać, 0,05 kW”.
 - **Odczyt ze sterowników agregatów i analizatorów po Modbus**, tylko do odczytu.
-- **Optymalizator harmonogramu** (`scipy.optimize.milp`): rotacja obwodów w czasie. Przykład z naszych liczb: po odcięciach dwa agregaty pracują na 32% i palą razem ok. 82 l/h, a jeden na ok. 64% paliłby ok. 72 l/h (wartości orientacyjne z obecnej krzywej spalania).
+- **Optymalizator harmonogramu** (`scipy.optimize.milp`): rotacja obwodów w czasie. Przykład z naszych liczb: po odcięciach dwa agregaty pracują na 32% i palą razem ok. 78 l/h, a jeden na ok. 63% paliłby ok. 67 l/h (krzywa Caterpillar C15).
 - **Termometry lodówek z lekami:** czas do przekroczenia 8°C jako liczba dla lekarza.
 - **Pomiar kosztu energii samego agenta** (`powermetrics`) wobec oszczędności z planu.
 

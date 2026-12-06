@@ -61,7 +61,7 @@ szpital:
   bezpieczne_obciazenie_agregatu_pct: 80   # limit używany w calc_balance
   minimalne_obciazenie_agregatu_pct: 30    # propose_shedding nie schodzi niżej
 agregaty:                                  # lista; obciążenie dzielone RÓWNO między sprawne
-  - {id: A, moc_kw: 400, sprawny: true, spalanie_l_h: {25: 34, 50: 58, 75: 82, 100: 108}}
+  - {id: A, moc_kw: 400, sprawny: true, spalanie_l_h: {25: 33.4, 50: 55.3, 75: 77.9, 100: 103.7}}
 paliwo: {zbiornik_l: 4000}
 obciazenie_na_pacjenta_kw: {OIOM: 1.2, SOR: 0.4, blok_operacyjny_sala: 8.0}
 pietra:
@@ -89,7 +89,7 @@ Stan bazowy: 18 obwodów, 523 kW, 2 agregaty po 400 kW.
 **Trzy pułapki:**
 1. YAML czyta `ON`/`OFF` jako `True`/`False`. `tools.all_circuits()` normalizuje to do tekstu. Nie czytaj `c["stan"]` z surowego YAML-a, zawsze używaj `all_circuits()`.
 2. `tools.build_state_change()` zmienia `stan` wyrażeniem regularnym na tekście pliku, żeby diff był czysty (jedna linia na obwód). **Każdy obwód musi zostać w jednej linii w formacie `{id: X, ..., stan: ON}`**, a `stan` musi być ostatnim polem. Inaczej zapis zgłosi błąd „Nie znaleziono obwodu”.
-3. Wartości spalania i moce są orientacyjne. Prawdziwe dane z karty katalogowej wpisujemy tutaj, a źródło podajemy w README.
+3. Spalanie pochodzi z karty Caterpillar C15 500 kVA, moce obwodów z kart producentów i wskaźników NREL ComStock. Źródło każdej wartości jest w komentarzu w YAML i w README (sekcja „Zbiór danych”).
 
 ### 3.2 `telemetry.db` (SQLite)
 
@@ -181,7 +181,7 @@ Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`,
   - Czarna skrzynka: słownik `OPISY_NARZEDZI` zamienia wynik narzędzia na zdanie. Nowe narzędzie w `agent.py` to jedna nowa linijka w tym słowniku, bez niej panel pokaże samą nazwę.
   - Przeciążenie: paski agregatów pokazują obciążenie „teraz” z `get_status()["agregaty"]` (z profilem dobowym). Gdy `get_status()["uwaga"]` jest ustawione (przeciążenie), jego tekst trafia na czerwony pasek alarmu. Karta paliwa pokazuje pod godzinami obciążenie teraz i moc agregatów, a gdy czas kończy przeciążenie, a nie paliwo (`czas_ogranicza`), pisze to wprost. Uwaga planu zaczynająca się od „PILNE” jest czerwona.
 - **forecast.py:** `load_multiplier(godzina)`. Jeśli istnieje `data/hospital_load_profile.csv` (kolumny `hour`, `load_kw`), liczy średnią z pliku, w przeciwnym razie używa wbudowanego profilu `_FALLBACK`. Zamiana na model scikit-learn nie może zmienić sygnatury `load_multiplier(hour) -> float` (średnia ≈ 1.0).
-- **montecarlo.py:** `chance_fuel_lasts(runtime_h, dmin, dmax)`. 10 000 losowań: dostawa ~ U(dmin, dmax), spalanie ~ N(1, 7%). Błąd prognozy ML dojdzie tutaj jako trzecie źródło niepewności.
+- **montecarlo.py:** `chance_fuel_lasts(runtime_h, dmin, dmax)`. 10 000 losowań: dostawa ~ U(dmin, dmax), spalanie ~ U(1, 1,05) (tolerancja +5% z karty producenta), stałe ziarno 42. Błąd prognozy ML dojdzie tutaj jako trzecie źródło niepewności.
 
 ## 7. Uruchamianie i testy
 

@@ -1,4 +1,7 @@
-# Wyspa Energetyczna — konfiguracja zasilania awaryjnego szpitala (DANE PRZYKŁADOWE, SYNTETYCZNE)
+# Wyspa Energetyczna — konfiguracja zasilania awaryjnego szpitala
+# Szpital jest fikcyjny, ale liczby jednostkowe pochodzą z publicznych źródeł (podane przy każdej wartości,
+# pełna lista w README, sekcja „Zbiór danych”). Liczba urządzeń i powierzchnie to ZAŁOŻENIA dla szpitala
+# powiatowego ok. 25 000 m²; każdy szpital wpisuje własne.
 #
 # Ten plik to cyfrowy rejestr stanu rozdzielni. Agent czyta go przez narzędzia (tools.py)
 # i zmienia WYŁĄCZNIE pole `stan` obwodów, zawsze przez diff + zgodę operatora w IDE.
@@ -8,65 +11,104 @@
 #   1 = nie odcinać (OIOM, tlen, SOR, blok pilny, bank krwi, pompy wody)
 #   2 = tylko po decyzji lekarza (dializa, sterylizacja, lodówki z lekami)
 #   3 = odcinać najpierw (pralnia, klimatyzacja, windy, kuchnia, zabiegi planowe)
-# `waga` rozstrzyga kolejność wewnątrz poziomu (niższa waga = odcinany wcześniej).
+# `waga` rozstrzyga kolejność wewnątrz poziomu (niższa waga = odcinany wcześniej). Priorytety i wagi to ZAŁOŻENIA zespołu.
+#
+# `kw` obwodu = średni pobór w pracy. tools.py mnoży go przez dobowy profil szpitala (forecast.py, średnia 1,0).
+#
+# Wskaźniki powierzchniowe [W/m²] użyte niżej: NREL ComStock 2025 (comstock_amy2018_release_3), szpitale w stanie
+# Michigan, średnia roczna energii elektrycznej: razem 24,8; oświetlenie wewn. 3,74; urządzenia wewn. 11,42;
+# chłodzenie 3,68; wentylatory 3,85; pompy 1,00 (policzone z up0-mi-hospital.csv, patrz scripts/pobierz_profil_szpitala.py).
 
 szpital:
-  nazwa: "Szpital Przykładowy (dane syntetyczne)"
-  bezpieczne_obciazenie_agregatu_pct: 80   # cel; powyżej ryzyko przegrzania
-  minimalne_obciazenie_agregatu_pct: 30    # poniżej ryzyko „wet stacking” (sprawdzić w DTR producenta)
+  nazwa: "Szpital Przykładowy (fikcyjny; dane jednostkowe ze źródeł publicznych)"
+  # ZAŁOŻENIE projektowe: cel pracy do 80% mocy znamionowej (zapas na rozruch silników i skoki obciążenia).
+  bezpieczne_obciazenie_agregatu_pct: 80
+  # Caterpillar, white paper „The Impact of Generator Set Underloading”: minimum 30% obciążenia
+  # (poniżej ryzyko „wet stacking”). https://www.cat.com/en_US/by-industry/electric-power/Articles/White-papers/the-impact-of-generator-set-underloading.html
+  minimalne_obciazenie_agregatu_pct: 30
 
 agregaty:
+  # Spalanie [l/h] przy % obciążenia: Caterpillar C15, 500 kVA / 400 ekW STANDBY, 50 Hz, 400 V, z wentylatorem.
+  # Karta: Performance No. DM8491-03, 19.07.2017 (TSS-DM8491-03-GS-EPG-10994085):
+  #   25%: 33,4 · 50%: 55,3 · 75%: 77,9 · 100%: 103,7 l/h
+  #   https://cdn.shopify.com/s/files/1/0531/1715/7528/files/C15_Standby_500kVA_LowBSFC_400V_Standard_994a4569-9492-406b-9a59-a25ff4a79c0d.pdf
+  # Kontrola krzyżowa, Cummins C500 D5e (QSX15-G8, 400 kW standby): 30 / 53 / 81 / 111 l/h.
+  #   https://abyaran.com/pdf/cummins/genset/DS-C500-D5e.pdf
   - id: A
-    nazwa: "Agregat A 500 kVA"
+    nazwa: "Agregat A 500 kVA (Caterpillar C15)"
     moc_kw: 400
     sprawny: true
-    # Spalanie [l/h] przy % obciążenia. UZUPEŁNIĆ z prawdziwej karty katalogowej producenta
-    # (podać źródło w README). Wartości poniżej są orientacyjne.
-    spalanie_l_h: {25: 34, 50: 58, 75: 82, 100: 108}
+    spalanie_l_h: {25: 33.4, 50: 55.3, 75: 77.9, 100: 103.7}
   - id: B
-    nazwa: "Agregat B 500 kVA"
+    nazwa: "Agregat B 500 kVA (Caterpillar C15)"
     moc_kw: 400
     sprawny: true
-    spalanie_l_h: {25: 34, 50: 58, 75: 82, 100: 108}
+    spalanie_l_h: {25: 33.4, 50: 55.3, 75: 77.9, 100: 103.7}
 
 paliwo:
-  zbiornik_l: 4000           # pojemność
+  zbiornik_l: 4000           # ZAŁOŻENIE: pojemność zbiornika
   # stan bieżący paliwa trzyma symulator w telemetry.db (czujnik poziomu / ręczny wpis)
 
-# Przyrost mocy na pacjenta (kW) — UZUPEŁNIĆ ze specyfikacji urządzeń (respirator, monitor, pompy).
+# Przyrost mocy na DODATKOWEGO pacjenta (kW), gdy pacjent trafia do pomieszczenia, które już jest zasilane:
 obciazenie_na_pacjenta_kw:
-  OIOM: 1.2
-  SOR: 0.4
-  blok_operacyjny_sala: 8.0
+  # Drinhaus i in., „W(h)at(t) counts in electricity consumption in the intensive care unit”, Intensive Care Med 2023;49:437–439:
+  # pomiar stanowiska OIOM (respirator, monitor, pompy) w pracy z nawilżaczem: 236 W. https://doi.org/10.1007/s00134-023-07013-y
+  # Górna granica z całym budynkiem (HVAC, pralnia, sterylizacja): 42,4 kWh/pacjento-dzień = 1,77 kW
+  # (Bardoult i in., Ann Intensive Care 2025, https://doi.org/10.1186/s13613-025-01445-z).
+  OIOM: 0.24
+  # To samo badanie Drinhaus 2023, stanowisko w pracy bez nawilżacza: 161 W (monitor, pompy; przybliżenie stanowiska SOR).
+  SOR: 0.16
+  # Sala operacyjna: wentylacja konwencjonalna, pełna moc, ogrzewanie elektryczne: 108 MWh/rok = 12,3 kW
+  # (NHS England, Estates Technical Bulletin 2026/1, tab. 1, https://www.england.nhs.uk/wp-content/uploads/2026/07/PRN02301-netb-2026-1-energy-savings-in-theatres-v1.1.pdf)
+  # + urządzenia sali: szczyt 1,76 W/ft² (NREL/TP-5500-61064, 2014, https://www.nrel.gov/docs/fy14osti/61064.pdf) × 55 m² ≈ 1,0 kW.
+  blok_operacyjny_sala: 13.3
 
 pietra:
   - pietro: 0
     rozdzielnia: RG-0
     obwody:
-      - {id: P0-SOR,     nazwa: "SOR — stanowiska",            oddzial: SOR,       kw: 45, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.1, stan: ON}
-      - {id: P0-POMPY,   nazwa: "Pompy wody i hydrofornia",    oddzial: technika,  kw: 30, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.2, stan: ON}
-      - {id: P0-KUCHNIA, nazwa: "Kuchnia szpitalna",           oddzial: kuchnia,   kw: 40, priorytet: 3, waga: 4,  decyzja_lekarza: false, wylacznik: Q0.3, stan: ON}
-      - {id: P0-PRALNIA, nazwa: "Pralnia",                      oddzial: pralnia,   kw: 35, priorytet: 3, waga: 1,  decyzja_lekarza: false, wylacznik: Q0.4, stan: ON}
-      - {id: P0-WINDY,   nazwa: "Windy osobowe (bez łóżkowej)", oddzial: technika,  kw: 25, priorytet: 3, waga: 3,  decyzja_lekarza: false, wylacznik: Q0.5, stan: ON}
+      # P0-SOR: SOR 1800 m² (założenie) × 24,8 W/m² (ComStock, szpital, razem)
+      - {id: P0-SOR,     nazwa: "SOR — stanowiska",            oddzial: SOR,       kw: 44.7, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.1, stan: ON}
+      # P0-POMPY: pompy dla 25 000 m² (założenie) × 1,00 W/m² (ComStock, pompy)
+      - {id: P0-POMPY,   nazwa: "Pompy wody i hydrofornia",    oddzial: technika,  kw: 25.0, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.2, stan: ON}
+      # P0-KUCHNIA: 2 × piec konwekcyjno-parowy RATIONAL iCombi Pro 10-1/1 E, 18,9 kW (karta danych producenta, PL): https://toolbox.rational-online.com/direct-download/1556415/160967/DS_Karta%20danych_iCombiPro_10-11_EG_Standard_pl-PL.pdf
+      - {id: P0-KUCHNIA, nazwa: "Kuchnia szpitalna",           oddzial: kuchnia,   kw: 37.8, priorytet: 3, waga: 4,  decyzja_lekarza: false, wylacznik: Q0.3, stan: ON}
+      # P0-PRALNIA: 2 × pralnico-wirówka Electrolux Professional WH6-20 (20 kg, grzanie elektryczne), 18,5 kW: https://tools.electroluxprofessional.com/Mirror/Doc/ELS/PDS/PDS_WH6-20_438908684_EN.pdf
+      - {id: P0-PRALNIA, nazwa: "Pralnia",                      oddzial: pralnia,   kw: 37.0, priorytet: 3, waga: 1,  decyzja_lekarza: false, wylacznik: Q0.4, stan: ON}
+      # P0-WINDY: 4 × winda KONE TranSys 2000 kg, silnik 6 kW (broszura KONE TranSys): https://www.kone.com.au/Images/KONE%20TranSys%2019.1_tcm46-18460.pdf
+      - {id: P0-WINDY,   nazwa: "Windy osobowe (bez łóżkowej)", oddzial: technika,  kw: 24.0, priorytet: 3, waga: 3,  decyzja_lekarza: false, wylacznik: Q0.5, stan: ON}
   - pietro: 1
     rozdzielnia: RG-1
     obwody:
-      - {id: P1-OIOM,    nazwa: "OIOM — stanowiska 1–8",        oddzial: OIOM,      kw: 30, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.1, stan: ON}
-      - {id: P1-TLEN,    nazwa: "Stacja tlenu / koncentratory", oddzial: technika,  kw: 15, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.2, stan: ON}
-      - {id: P1-KREW,    nazwa: "Bank krwi — chłodziarki",      oddzial: laboratorium, kw: 6, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.3, stan: ON}
-      - {id: P1-KLIMA,   nazwa: "Klimatyzacja korytarzy p.1",   oddzial: technika,  kw: 28, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q1.4, stan: ON}
+      # P1-OIOM: 8 stanowisk × 1,77 kW (42,4 kWh/pacjento-dzień z budynkiem; Bardoult i in. 2025, https://doi.org/10.1186/s13613-025-01445-z)
+      - {id: P1-OIOM,    nazwa: "OIOM — stanowiska 1–8",        oddzial: OIOM,      kw: 14.1, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.1, stan: ON}
+      # P1-TLEN: generator tlenu PSA 12 Nm³/h (założenie) × 1,2 kWh/Nm³ (PATH/CHAI 2021, „Oxygen Generation and Storage: PSA/VSA”): https://media.path.org/documents/O2_generation_and_storage_PSA_VSA_v1.pdf . Szpital ze zbiornikiem tlenu ciekłego ma tu ~0 kW
+      - {id: P1-TLEN,    nazwa: "Stacja tlenu / koncentratory", oddzial: technika,  kw: 14.4, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.2, stan: ON}
+      # P1-KREW: 4 × chłodziarka do krwi Helmer iB125, 4,2 A przy 230 V = 0,97 kW (karta techniczna): https://www.helmerinc.com/sites/default/files/2019-04/ib125-technical-data-sheet-380298-1.pdf
+      - {id: P1-KREW,    nazwa: "Bank krwi — chłodziarki",      oddzial: laboratorium, kw: 3.9, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q1.3, stan: ON}
+      # P1-KLIMA: korytarze 1500 m² (założenie) × (chłodzenie 3,68 + wentylatory 3,85) W/m² (ComStock)
+      - {id: P1-KLIMA,   nazwa: "Klimatyzacja korytarzy p.1",   oddzial: technika,  kw: 11.3, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q1.4, stan: ON}
   - pietro: 2
     rozdzielnia: RG-2
     obwody:
-      - {id: P2-BLOK,    nazwa: "Blok operacyjny — sale pilne",  oddzial: blok,     kw: 40, priorytet: 1, waga: 9,  decyzja_lekarza: false, wylacznik: Q2.1, stan: ON}
-      - {id: P2-PLANOWE, nazwa: "Blok — sale zabiegów planowych", oddzial: blok,    kw: 32, priorytet: 3, waga: 5,  decyzja_lekarza: true,  wylacznik: Q2.2, stan: ON}
-      - {id: P2-STERYL,  nazwa: "Sterylizatornia",               oddzial: sterylizacja, kw: 38, priorytet: 2, waga: 5, decyzja_lekarza: true, wylacznik: Q2.3, stan: ON}
-      - {id: P2-KLIMA,   nazwa: "Klimatyzacja korytarzy p.2",    oddzial: technika, kw: 26, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q2.4, stan: ON}
+      # P2-BLOK: 2 sale × 13,3 kW (patrz obciazenie_na_pacjenta_kw.blok_operacyjny_sala)
+      - {id: P2-BLOK,    nazwa: "Blok operacyjny — sale pilne",  oddzial: blok,     kw: 26.6, priorytet: 1, waga: 9,  decyzja_lekarza: false, wylacznik: Q2.1, stan: ON}
+      # P2-PLANOWE: 3 sale × 13,3 kW (jw.)
+      - {id: P2-PLANOWE, nazwa: "Blok — sale zabiegów planowych", oddzial: blok,    kw: 39.9, priorytet: 3, waga: 5,  decyzja_lekarza: true,  wylacznik: Q2.2, stan: ON}
+      # P2-STERYL: 2 × sterylizator Getinge GSS67H 67H17 z elektr. wytwornicą pary, pełny wsad: 0,8 + 12,3 kW (szczyt 68 kW): https://www.getinge.com/dam/hospital/documents/english/gss67h-steam-sterilizer-product-specification-en-non_us_canada.pdf
+      - {id: P2-STERYL,  nazwa: "Sterylizatornia",               oddzial: sterylizacja, kw: 26.2, priorytet: 2, waga: 5, decyzja_lekarza: true, wylacznik: Q2.3, stan: ON}
+      # P2-KLIMA: korytarze 1500 m² (założenie) × 7,53 W/m² (ComStock: chłodzenie + wentylatory)
+      - {id: P2-KLIMA,   nazwa: "Klimatyzacja korytarzy p.2",    oddzial: technika, kw: 11.3, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q2.4, stan: ON}
   - pietro: 3
     rozdzielnia: RG-3
     obwody:
-      - {id: P3-DIALIZA, nazwa: "Stacja dializ",                 oddzial: nefrologia, kw: 24, priorytet: 2, waga: 6, decyzja_lekarza: true, wylacznik: Q3.1, stan: ON}
-      - {id: P3-LEKI,    nazwa: "Apteka — lodówki z lekami",     oddzial: apteka,   kw: 5,  priorytet: 2, waga: 7,  decyzja_lekarza: true,  wylacznik: Q3.2, stan: ON}
-      - {id: P3-REZON,   nazwa: "Rezonans magnetyczny",          oddzial: diagnostyka, kw: 45, priorytet: 3, waga: 4, decyzja_lekarza: false, wylacznik: Q3.3, stan: ON}
-      - {id: P3-ODDZ,    nazwa: "Oddziały ogólne — oświetlenie i gniazda", oddzial: interna, kw: 35, priorytet: 2, waga: 5, decyzja_lekarza: true, wylacznik: Q3.4, stan: ON}
-      - {id: P3-KLIMA,   nazwa: "Klimatyzacja korytarzy p.3",    oddzial: technika, kw: 24, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q3.5, stan: ON}
+      # P3-DIALIZA: 10 aparatów Fresenius 6008 CAREsystem, ok. 8 A przy 230 V = 1,84 kW (Technical Data): https://freseniusmedicalcare.com/content/dam/fresenius-medical-care/canada/pdf/6008-CAREsystem-Technical-Data.pdf
+      - {id: P3-DIALIZA, nazwa: "Stacja dializ",                 oddzial: nefrologia, kw: 18.4, priorytet: 2, waga: 6, decyzja_lekarza: true, wylacznik: Q3.1, stan: ON}
+      # P3-LEKI: 4 × chłodziarka medyczna klasy Helmer iB125, 0,97 kW (jw.)
+      - {id: P3-LEKI,    nazwa: "Apteka — lodówki z lekami",     oddzial: apteka,   kw: 3.9,  priorytet: 2, waga: 7,  decyzja_lekarza: true,  wylacznik: Q3.2, stan: ON}
+      # P3-REZON: MRI, średni pobór z pomiaru rocznego 11–13 kW, szczyt 33–54 kW (NREL/TP-5500-61064, 2014, tab. MRI 1 i 2): https://www.nrel.gov/docs/fy14osti/61064.pdf
+      - {id: P3-REZON,   nazwa: "Rezonans magnetyczny",          oddzial: diagnostyka, kw: 12.0, priorytet: 3, waga: 4, decyzja_lekarza: false, wylacznik: Q3.3, stan: ON}
+      # P3-ODDZ: oddziały 3000 m² na obwodzie awaryjnym (założenie) × (oświetlenie 3,74 + urządzenia 11,42) W/m² (ComStock)
+      - {id: P3-ODDZ,    nazwa: "Oddziały ogólne — oświetlenie i gniazda", oddzial: interna, kw: 45.5, priorytet: 2, waga: 5, decyzja_lekarza: true, wylacznik: Q3.4, stan: ON}
+      # P3-KLIMA: korytarze 1500 m² (założenie) × 7,53 W/m² (ComStock)
+      - {id: P3-KLIMA,   nazwa: "Klimatyzacja korytarzy p.3",    oddzial: technika, kw: 11.3, priorytet: 3, waga: 2,  decyzja_lekarza: false, wylacznik: Q3.5, stan: ON}

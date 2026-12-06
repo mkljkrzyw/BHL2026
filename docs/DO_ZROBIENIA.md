@@ -39,7 +39,7 @@ Cel: dane w `grid_config.yaml` i opowieść na slajdzie mają odpowiadać temu, 
 - **Gotowe, gdy:** kilka przykładów „zbiornik X l = Y h pracy” ze źródłami.
 - **Wpływa na:** główną tezę problemu. Jeśli szpitale mają zwykle zapas na 3+ doby, punkt ciężkości przesuwa się z „kończy się paliwo” na „pada agregat / rośnie obciążenie / dostawa się spóźnia” (patrz E1).
 
-### A3. Prawdziwa karta katalogowa jednego agregatu ok. 500 kVA `[ ]`
+### A3. Prawdziwa karta katalogowa jednego agregatu ok. 500 kVA `[x]` (Caterpillar C15 500 kVA, DM8491-03; patrz README „Zbiór danych”)
 - **Pytanie:** spalanie [l/h] przy 25/50/75/100% obciążenia, moc standby i prime, typ sterownika.
 - **Gdzie szukać:** karty katalogowe (PDF) producentów, którzy sprzedają w Polsce (np. modele z A1).
 - **Gotowe, gdy:** model, link do PDF, cztery wartości spalania, moc standby/prime w kVA i kW.

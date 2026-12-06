@@ -28,6 +28,8 @@ BLACKBOX = RUNTIME / "blackbox.jsonl"
 BACKUPS = RUNTIME / "backups"
 RUNTIME.mkdir(exist_ok=True)
 
+# ZAŁOŻENIA scenariusza demo (nie dane pomiarowe): w prawdziwym szpitalu te wartości podaje dyżurny
+# albo czujniki. Źródła danych technicznych: README, sekcja „Zbiór danych”.
 DEFAULT_SCENARIO = {
     "godzina_blackoutu": 9.0,      # ile godzin trwa już blackout
     "godzina_doby": 22.0,          # zegar (do prognozy obciążenia)
