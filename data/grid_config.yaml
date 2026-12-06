@@ -6,8 +6,8 @@
 #
 # Priorytety (3 poziomy, Q15):
 #   1 = nie odcinać (OIOM, tlen, SOR, blok pilny, bank krwi, pompy wody)
-#   2 = tylko po decyzji lekarza (dializa, sterylizacja, lodówki z lekami, kuchnia)
-#   3 = odcinać najpierw (pralnia, klimatyzacja, windy, zabiegi planowe)
+#   2 = tylko po decyzji lekarza (dializa, sterylizacja, lodówki z lekami)
+#   3 = odcinać najpierw (pralnia, klimatyzacja, windy, kuchnia, zabiegi planowe)
 # `waga` rozstrzyga kolejność wewnątrz poziomu (niższa waga = odcinany wcześniej).
 
 szpital:
@@ -45,7 +45,7 @@ pietra:
     obwody:
       - {id: P0-SOR,     nazwa: "SOR — stanowiska",            oddzial: SOR,       kw: 45, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.1, stan: ON}
       - {id: P0-POMPY,   nazwa: "Pompy wody i hydrofornia",    oddzial: technika,  kw: 30, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.2, stan: ON}
-      - {id: P0-KUCHNIA, nazwa: "Kuchnia szpitalna",           oddzial: kuchnia,   kw: 40, priorytet: 2, waga: 4,  decyzja_lekarza: true,  wylacznik: Q0.3, stan: ON}
+      - {id: P0-KUCHNIA, nazwa: "Kuchnia szpitalna",           oddzial: kuchnia,   kw: 40, priorytet: 3, waga: 4,  decyzja_lekarza: false, wylacznik: Q0.3, stan: ON}
       - {id: P0-PRALNIA, nazwa: "Pralnia",                      oddzial: pralnia,   kw: 35, priorytet: 3, waga: 1,  decyzja_lekarza: false, wylacznik: Q0.4, stan: ON}
       - {id: P0-WINDY,   nazwa: "Windy osobowe (bez łóżkowej)", oddzial: technika,  kw: 25, priorytet: 3, waga: 3,  decyzja_lekarza: false, wylacznik: Q0.5, stan: ON}
   - pietro: 1

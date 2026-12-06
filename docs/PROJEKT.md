@@ -105,9 +105,9 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
 - **Przykład:** odcięcie 6 obwodów priorytetu 3 (pralnia, klimatyzacja na trzech piętrach, windy osobowe, rezonans; razem 183 kW) daje **12,7 h** paliwa i szansę dotrwania **20%**. Tego nadal za mało, więc agent pokazuje, co dałyby obwody priorytetu 2.
 
 **Krok 4. Pytanie do lekarza** (wynik `propose_shedding()`, lista `wymaga_decyzji_lekarza`)
-- Obwodów priorytetu 2 (np. zabiegi planowe, kuchnia, sterylizacja) agent sam nie odcina, bo elektryk nie ma wiedzy medycznej.
+- Obwodów priorytetu 2 (np. zabiegi planowe, sterylizacja, dializy) agent sam nie odcina, bo elektryk nie ma wiedzy medycznej.
 - **Niczego też nie wysyła**, bo mail i telefony w blackoucie nie działają. Daje dyżurnemu na ekranie gotowe pytanie z policzonym skutkiem, np. „Czy można wstrzymać zabiegi planowe? Odzyskamy 32 kW i ok. 0,8 h paliwa”.
-- Dyżurny zanosi je lekarzowi osobiście, przez gońca albo przez radiotelefon wewnętrzny ([§1.3–1.4](../data/PROCEDURY_SIECIOWE.md)). Odpowiedź („na kuchnię i zabiegi planowe tak, na sterylizację nie”) wpisuje w Air, a agent przelicza plan.
+- Dyżurny zanosi je lekarzowi osobiście, przez gońca albo przez radiotelefon wewnętrzny ([§1.3–1.4](../data/PROCEDURY_SIECIOWE.md)). Odpowiedź („na zabiegi planowe tak, na sterylizację nie”) wpisuje w Air, a agent przelicza plan.
 - **Przykład:** gdyby lekarz zgodził się na wszystkie trzy, paliwa starczy na **16,2 h**, a szansa dotrwania rośnie do **92%**.
 
 **Krok 5. Źródło przy każdej liczbie**
@@ -167,7 +167,7 @@ Dlaczego nie sam skrypt: skrypt nie zrozumie „przyjeżdża 20 rannych, cystern
 | 0:00–0:45 | Problem: trzy zdania z 2.1 | Slajd |
 | 0:45–1:15 | Stan wyjściowy: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h | Air + panel obok |
 | 1:15–1:30 | `src/simulator.py wypadek` | Panel: 9,5 h paliwa, szansa dotrwania ok. 0% |
-| 1:30–2:45 | W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?” | Karty narzędzi po kolei, plan z cytatami, checklista, pytanie do lekarza o zabiegi planowe, kuchnię i sterylizację |
+| 1:30–2:45 | W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?” | Karty narzędzi po kolei, plan z cytatami, checklista, pytanie do lekarza o zabiegi planowe i sterylizację |
 | 2:45–3:30 | „Zrobione.” | Diff `grid_config.yaml`, okno zgody, klik, panel zmienia kolory, szansa rośnie |
 | 3:30–4:00 | Juror przesuwa suwak (np. więcej pacjentów) | Liczby zmieniają się na żywo |
 | 4:00–4:30 | Czarna skrzynka | Pełny log decyzji |

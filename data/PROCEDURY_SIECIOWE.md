@@ -14,8 +14,8 @@
 ## §2. Priorytety odbiorów
 
 §2.1. Priorytet 1 — nie odcinać: OIOM, stacja tlenu, SOR, blok operacyjny w trybie pilnym, bank krwi, pompy wody.
-§2.2. Priorytet 2 — tylko po decyzji lekarza: dializa, sterylizacja, lodówki z lekami, kuchnia, oddziały ogólne.
-§2.3. Priorytet 3 — odcinać najpierw: pralnia, klimatyzacja korytarzy, windy osobowe, zabiegi planowe, rezonans magnetyczny.
+§2.2. Priorytet 2 — tylko po decyzji lekarza: dializa, sterylizacja, lodówki z lekami, oddziały ogólne.
+§2.3. Priorytet 3 — odcinać najpierw: pralnia, klimatyzacja korytarzy, windy osobowe, kuchnia, zabiegi planowe, rezonans magnetyczny.
 §2.4. Wewnątrz poziomu jako pierwsze odcina się obwody o najniższej wadze w rejestrze `grid_config.yaml`.
 
 ## §3. Bilans mocy agregatu

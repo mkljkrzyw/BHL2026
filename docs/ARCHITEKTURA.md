@@ -198,8 +198,8 @@ Oczekiwane liczby dla `reset` + `wypadek` (zmiana danych je zmieni):
 | Stan | Czas do końca paliwa | Szansa dotrwania (dostawa 12–16 h) |
 |---|---|---|
 | Po wypadku | ok. 9,5 h | ok. 0% |
-| Po odcięciu priorytetu 3 | ok. 12,7 h | ok. 20% |
-| Plus zgoda lekarza (planowe, kuchnia, sterylizacja) | ok. 16,2 h | wysoka |
+| Po odcięciu priorytetu 3 (bez lekarza) | ok. 13,7 h | ok. 45% |
+| Plus zgoda lekarza (planowe, sterylizacja) | ok. 16,2 h | wysoka (ok. 92%) |
 
 ## 8. Czego nie zostało sprawdzone
 

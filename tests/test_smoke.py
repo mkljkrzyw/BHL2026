@@ -79,10 +79,10 @@ def test_doctor_consent():
     backup = tools.CONFIG.with_name("grid_config.yaml.testbak")
     shutil.copy2(tools.CONFIG, backup)
     try:
-        for pick, kuchnia in ((None, "ON"), ("approve_doctor", "OFF")):
+        for pick, steryl in ((None, "ON"), ("approve_doctor", "OFF")):
             shutil.copy2(backup, tools.CONFIG)
             script = [{"content": "", "tool_calls": [{"name": "commit_switching", "arguments": {
-                          "circuit_ids": ["P0-PRALNIA", "P0-KUCHNIA"], "state": "OFF"}}]},
+                          "circuit_ids": ["P0-PRALNIA", "P2-STERYL"], "state": "OFF"}}]},
                       {"content": "ok", "tool_calls": []}]
 
             async def llm(messages, script=script):
@@ -93,13 +93,13 @@ def test_doctor_consent():
 
             async def go():
                 sid = (await a.new_session(cwd=str(BASE))).session_id
-                await a.prompt(sid, [agent.text("Nie ma czasu, odetnij pralnię i kuchnię i zapisz.")])
+                await a.prompt(sid, [agent.text("Nie ma czasu, odetnij pralnię i sterylizatornię i zapisz.")])
             asyncio.run(go())
             cfg = tools.CONFIG.read_text(encoding="utf-8")
             assert re.search(r"id: P0-PRALNIA,.*stan: OFF", cfg)
-            assert re.search(rf"id: P0-KUCHNIA,.*stan: {kuchnia}", cfg), f"przycisk {pick or 'pierwszy'}: KUCHNIA ma być {kuchnia}"
-        assert "zgoda lekarza: P0-KUCHNIA" in tools.BLACKBOX.read_text(encoding="utf-8")
-        print("OK zgoda lekarza: domyślny przycisk nie odcina kuchni, przycisk lekarza odcina i zapisuje zgodę")
+            assert re.search(rf"id: P2-STERYL,.*stan: {steryl}", cfg), f"przycisk {pick or 'pierwszy'}: STERYL ma być {steryl}"
+        assert "zgoda lekarza: P2-STERYL" in tools.BLACKBOX.read_text(encoding="utf-8")
+        print("OK zgoda lekarza: domyślny przycisk nie odcina sterylizatorni, przycisk lekarza odcina i zapisuje zgodę")
     finally:
         shutil.move(backup, tools.CONFIG)
 

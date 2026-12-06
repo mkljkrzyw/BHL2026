@@ -122,7 +122,7 @@ Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrain
 
 1. `src/simulator.py reset`: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h.
 2. `src/simulator.py wypadek`: wypadek masowy, 4 pacjentów na OIOM, 14 na SOR, 2 sale operacyjne.
-3. W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?”. Agent liczy: paliwa na ok. 9,5 h, szansa dotrwania do dostawy bliska zera. Proponuje odciąć obwody priorytetu 3 (pralnia, klimatyzacja, windy, rezonans) z checklistą, a o zabiegi planowe, kuchnię i sterylizację pyta lekarza.
+3. W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?”. Agent liczy: paliwa na ok. 9,5 h, szansa dotrwania do dostawy bliska zera. Proponuje odciąć obwody priorytetu 3 (pralnia, klimatyzacja, windy, kuchnia, rezonans) z checklistą, a o zabiegi planowe i sterylizację pyta lekarza.
 4. „Zrobione.” → diff `grid_config.yaml` i okno zgody w IDE → zapis, kopia zapasowa, wpis w czarnej skrzynce. Panel obok zmienia kolory.
 5. (opcjonalnie) „Przyjechało 2000 l” → `propose_restore` mówi, co można z powrotem włączyć.
 
