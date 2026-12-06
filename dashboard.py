@@ -1,3 +1,5 @@
+
+
 """Panel „co jeśli” (Streamlit): suwaki zmieniają scenariusz symulatora, wyniki liczą narzędzia z tools.py.
 
 Suwaki NIE uruchamiają modelu językowego — tylko obliczenia (milisekundy CPU). LLM działa na żądanie w IDE.
@@ -9,6 +11,14 @@ import json
 import streamlit as st
 
 import tools
+
+import tools
+
+import simulator
+if not tools.DB.exists():
+    simulator.reset()
+
+st.set_page_config(page_title="Wyspa Energetyczna", layout="wide")
 
 st.set_page_config(page_title="Wyspa Energetyczna", layout="wide")
 st.title("Wyspa Energetyczna — zasilanie awaryjne szpitala")
