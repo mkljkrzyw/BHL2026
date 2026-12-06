@@ -17,6 +17,8 @@ Czytaj pliki, szukaj użyć (`grep`), uruchamiaj `.venv/bin/python tests/test_sm
 
 `test_smoke.py` resetuje scenariusz w `telemetry.db` do stanu „po wypadku”, dopisuje wpisy do `blackbox.jsonl` i może dodać kopię w `backups/`. Pliki są w `.gitignore`, ale reset zmienia to, co pokazuje otwarty panel. Uprzedź człowieka przed uruchomieniem testu.
 
+Znajdź też ticket tej zmiany (`gh issue view N`; numer podaje człowiek albo wynika z mapy #10) i przeczytaj jego „Gotowe, gdy” oraz „Zależy od”. Propozycja z kroku 2 mówi, które punkty ticketu zamyka.
+
 Gotowe, gdy znasz każde miejsce, które wywołuje, importuje albo czyta to, co chcesz zmienić.
 
 ### Krok 2. Propozycja
@@ -71,6 +73,11 @@ Po zmianie:
 2. Wypisz, co zmieniłeś w każdym pliku (po jednym zdaniu na plik).
 3. Gdy zmiana dotyczy struktury kodu, API narzędzi albo formatu danych, zaproponuj (krok 2) poprawkę w ARCHITEKTURA.md.
 4. W jednej linii napisz, czego nie sprawdziłeś.
+5. Ticket: porównaj zmianę z punktami „Gotowe, gdy”, odhacz spełnione i dopisz komentarz z dowodem (komenda, wynik, commit).
+   - Punktu, którego dowód jest w IDE i którego nie widziałeś sam (np. „trzy przyciski w Air”), nie odhaczasz. Pytasz człowieka.
+   - Ticket zamykasz dopiero, gdy wszystkie punkty są spełnione, sprawdziłeś to dwa razy (po zmianie i jeszcze raz na stanie z `main`), nie ma otwartych sub-ticketów, a zmiana jest na `main`. Wcześniej tylko odhaczenia i komentarz „na gałęzi X”.
+   - Zaktualizuj stan pakietu i datę w tabeli mapy #10. W odpowiedzi napisz, co odhaczyłeś albo zamknąłeś.
+   - Brak `gh`: odczyt przez publiczne API GitHuba, a edycję ticketu zgłoś człowiekowi.
 
 Commit i push robi człowiek.
 
