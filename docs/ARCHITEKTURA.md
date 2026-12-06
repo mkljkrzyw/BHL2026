@@ -22,7 +22,7 @@ tools.py ──► forecast.py   (mnożnik obciążenia wg godziny doby)
   └── dopisuje:       runtime/blackbox.jsonl, runtime/backups/
 
 simulator.py ──► telemetry.db   (upływ czasu, zużycie paliwa, zdarzenia)
-dashboard.py ──► tools.py + telemetry.db (suwaki „co jeśli”, bez LLM)
+dashboard.py ──► tools.py + blackbox.jsonl (panel na żywo co 2 s, suwaki „co jeśli”, bez LLM)
 ```
 
 ## 2. Pliki
@@ -36,7 +36,7 @@ Katalogi: `src/` to kod (moduły importują się po nazwie, bo Python dodaje kat
 | `src/forecast.py` | Profil dobowy obciążenia (mnożnik 0–23 h) | `src/tools.py` |
 | `src/montecarlo.py` | Losowania: czas dostawy × spalanie | `src/tools.py` |
 | `src/simulator.py` | CLI scenariuszy i pętla czasu | uruchamiany ręcznie |
-| `src/dashboard.py` | Panel Streamlit z suwakami | `streamlit run` |
+| `src/dashboard.py` | Panel na żywo (Streamlit): odświeża się co 2 s, suwaki „co jeśli” | `streamlit run` |
 | `data/grid_config.yaml` | Dane szpitala: agregaty, paliwo, piętra, obwody | `src/tools.py` |
 | `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami §1.1… | `tools.search_procedures` |
 | `tests/test_smoke.py` | Test bez Ollamy i bez IDE | uruchamiany ręcznie |
@@ -168,7 +168,13 @@ Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`,
 ## 6. `simulator.py`, `dashboard.py`, `forecast.py`, `montecarlo.py`
 
 - **simulator.py:** `reset` (domyślny scenariusz), `wypadek` (+4 OIOM, +14 SOR, 2 sale), `awaria_B`, `run` (co 2 s: −paliwo, +2 min czasu symulacji, zapis do `telemetry`). Logi na stderr.
-- **dashboard.py:** suwaki zapisują do `scenario`, a metryki liczą `get_status`, `risk_until_delivery` i `propose_shedding`. Nie woła LLM. Kolory: 🟢 ON, ⚫ OFF, 🟠 OFF i obwód lekarski.
+- **dashboard.py:** panel na żywo dla jury, ustawiany obok Air. Nie woła LLM (D11).
+  - Odświeżanie: funkcja `panel_na_zywo()` z `@st.fragment(run_every=2)` co 2 s czyta dane przez `tools` (`load_config`, `get_status`, `risk_until_delivery` dwa razy: teraz i po planie, `propose_shedding`, `calc_balance(plan_ids)` do zapasu mocy po planie) oraz `blackbox.jsonl`. Suwaki są w pasku bocznym po lewej (domyślnie otwarty, stoi w miejscu przy przewijaniu). Pasek jest poza fragmentem i przelicza się tylko po ruchu suwaka albo odświeżeniu strony.
+  - Zapis: jedyny zapis to `tools.write_scenario()` w `zapisz_suwak()`. Woła ją `on_change`, czyli tylko wtedy, gdy człowiek ruszy suwak, i zapisuje tylko ruszony klucz. Panel nigdy nie zapisuje `grid_config.yaml` ani `blackbox.jsonl`.
+  - Kolory: kolor klocka obwodu wynika z danych (`kategoria_obwodu()`): `decyzja_lekarza` → żółty, `priorytet: 3` → niebieski, `oddzial: technika` → zielony, reszta → pomarańczowy. OFF to przerywana ramka, czerwony numer na klocku to krok planu. Liczby i paski są czerwone, żółte albo zielone względem okna dostawy i `bezpieczne_obciazenie_agregatu_pct`; czerwony pasek alarmu pojawia się przy awarii albo przeciążeniu agregatu.
+  - Rysowanie: sekcje to HTML przez `st.html()`, style w stałej `CSS`. `st.html` wycina SVG, więc grafiki (zbiornik, kółko szansy, paski) robimy w CSS. Ikony to emoji i `:material/…:` ze Streamlita: panel działa bez internetu.
+  - Odporność: błąd odczytu (np. plik w trakcie zapisu) daje szary napis i ponowną próbę za 2 s. Uszkodzone linijki czarnej skrzynki są pomijane. Pola, które mogą dojść (`get_status()["alarm"]`, dodatkowe pola `propose_shedding()`), panel czyta przez `.get()` i pokazuje, gdy są.
+  - Czarna skrzynka: słownik `OPISY_NARZEDZI` zamienia wynik narzędzia na zdanie. Nowe narzędzie w `agent.py` to jedna nowa linijka w tym słowniku, bez niej panel pokaże samą nazwę.
 - **forecast.py:** `load_multiplier(godzina)`. Jeśli istnieje `data/hospital_load_profile.csv` (kolumny `hour`, `load_kw`), liczy średnią z pliku, w przeciwnym razie używa wbudowanego profilu `_FALLBACK`. Zamiana na model scikit-learn nie może zmienić sygnatury `load_multiplier(hour) -> float` (średnia ≈ 1.0).
 - **montecarlo.py:** `chance_fuel_lasts(runtime_h, dmin, dmax)`. 10 000 losowań: dostawa ~ U(dmin, dmax), spalanie ~ N(1, 7%). Błąd prognozy ML dojdzie tutaj jako trzecie źródło niepewności.
 
