@@ -8,3 +8,25 @@ runtime/
 *.pyc
 .env
 Thumbs.db
+
+# Cache narzędzi
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+*.egg-info/
+
+# Lokalne ustawienia i sekrety
+.env.*
+.claude/settings.local.json
+*.log
+
+# Zarządzane lokalnie (modele, kopie)
+*.gguf
+*.bak
+
+# Dokumentacja robocza i pliki dla agentów (zostają lokalnie, poza repo)
+docs/
+CLAUDE.md
+AGENTS.md
+.github/copilot-instructions.md

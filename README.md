@@ -8,18 +8,11 @@ BEST Hacking League 2026, tor AI (JetBrains).
 
 **Spis treści:** [Problem](#problem) · [Co robi agent](#co-robi-agent) · [Architektura](#architektura) · [Zbiór danych](#zbiór-danych) · [Narzędzia agenta](#narzędzia-agenta) · [Panel na żywo](#panel-na-żywo) · [Uruchomienie](#uruchomienie) · [Scenariusz demo](#scenariusz-demo) · [Struktura](#struktura) · [Ograniczenia](#ograniczenia) · [Rozwój](#rozwój)
 
-**Dokumenty dla zespołu i agentów:**
-- [PROJEKT.md](docs/PROJEKT.md): problem, pomysł, decyzje, scenariusz demo, pakiety pracy.
-- [ARCHITEKTURA.md](docs/ARCHITEKTURA.md): struktura kodu, formaty danych, API narzędzi, jak dodawać zmiany.
-- [DO_ZROBIENIA.md](docs/DO_ZROBIENIA.md): weryfikacja faktów, norm i danych o agregatach przed slajdami.
-
 ## Problem
 
 Wielodniowe blackouty to już nie teoria. Burze, sabotaż, awarie systemowe i cyberataki wyłączały prąd na dni (Irlandia 2025, Berlin 2026, Ukraina). Szpital ma na taką sytuację agregat i UPS, ale wymogi kończą się na pierwszej dobie. Rozporządzenie MZ wymaga agregatu z autostartem (§ 42, Dz.U. 2022 poz. 402), ale nie określa zapasu paliwa, choć dla wody wymaga 12 godzin (§ 41). Norma PN-HD 60364-7-710 wymaga, żeby wybrane obwody bezpieczeństwa wytrzymały na zasilaniu awaryjnym co najmniej 24 h; reszty szpitala i czasu po pierwszej dobie nie reguluje. Automatyka (SZR) przełącza zasilanie w sekundy. Co dalej, gdy po kilkunastu godzinach kończy się paliwo, przyjeżdżają ranni albo pada jeden z agregatów, nie mówi nikt.
 
 Wtedy decyzję podejmuje ręcznie dyżurny w rozdzielni, często w nocy i bez łączności z kierownikiem. W 8 z 15 szpitali skontrolowanych przez NIK nie było nawet instrukcji eksploatacji rozdzielni i agregatów (NIK P/25/057, 2026). Dyżurny musi sam zestawić stan paliwa, obciążenie, kartę agregatu, opisy obwodów i procedury. Nie ma też wiedzy medycznej, żeby ocenić, czy lodówkę z lekami można odłączyć.
-
-Źródła i szczegóły: [docs/research/](docs/research/).
 
 ## Co robi agent
 
@@ -135,8 +128,6 @@ Model językowy nie liczy. Wybiera jedno z tych narzędzi (`src/tools.py`), a wy
 | `commit_switching` | Zapisuje w rejestrze rozdzielni przełączenia, które dyżurny już wykonał. Wymaga zgody w IDE |
 | `set_patients` | Zapisuje liczbę poszkodowanych podaną przez dyżurnego (OIOM, SOR, sale operacyjne). Domyślnie dolicza ich do obecnych („przyjechało jeszcze 5”); słowa „łącznie”, „razem”, „jednak”, „od zera” ustawiają liczbę od nowa. O trybie decyduje kod ze zdania dyżurnego, nie model, i kod też liczy sumę |
 
-Pełne API i formaty wyników: [ARCHITEKTURA.md](docs/ARCHITEKTURA.md).
-
 ## Panel na żywo
 
 `src/dashboard.py` (Streamlit) stoi obok okna Air i co 2 s czyta te same pliki co agent. Nie używa modelu AI: wszystkie liczby liczy `tools.py`. Pokazuje:
@@ -233,8 +224,6 @@ Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrain
 
 Drugi scenariusz (README, nie na scenie): `src/simulator.py awaria_B`, czyli pada agregat B i trzeba natychmiast zejść z obciążeniem.
 
-Pełna tabela oczekiwanych liczb: [ARCHITEKTURA.md §7](docs/ARCHITEKTURA.md#7-uruchamianie-i-testy).
-
 ## Struktura
 
 | Plik | Co robi |
@@ -253,7 +242,6 @@ Pełna tabela oczekiwanych liczb: [ARCHITEKTURA.md §7](docs/ARCHITEKTURA.md#7-u
 | `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami §, cytowane przez agenta |
 | `.devcontainer/` | Kontener (GitHub Codespaces, VS Code): instaluje pakiety i sam uruchamia panel na porcie 8501 |
 | `runtime/` | Generowane w trakcie pracy, poza gitem: `telemetry.db` (scenariusz), `blackbox.jsonl` (czarna skrzynka), `backups/` (kopie rejestru) |
-| `docs/` | Pomysł i decyzje (`PROJEKT.md`), budowa kodu (`ARCHITEKTURA.md`), weryfikacja (`DO_ZROBIENIA.md`, `weryfikacja/`), źródła (`research/`) |
 
 ## Ograniczenia
 
