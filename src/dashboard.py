@@ -208,6 +208,19 @@ NAZWY_ZDARZEN_SYMULATORA = {
     "awaria_B": "awaria agregatu B",
 }
 
+# Wpisy pokazowe, gdy nie ma jeszcze prawdziwej czarnej skrzynki (np. na hostingu, gdzie agent nie działa).
+# Tekst jest na sztywno i celowo bez liczb, żeby nie rozjechał się z tym, co panel pokazuje po ruchu suwaków.
+WPISY_PRZYKLADOWE = [
+    {"czas": "2026-12-06T09:02:10", "zdarzenie": "zdarzenie_symulatora", "nazwa": "wypadek"},
+    {"czas": "2026-12-06T09:02:40", "zdarzenie": "zdarzenie_symulatora", "nazwa": "awaria_B"},
+    {"czas": "2026-12-06T09:03:05", "zdarzenie": "wiadomosc_operatora", "tekst": "co mamy odciąć, żeby agregat wytrzymał?"},
+    {"czas": "2026-12-06T09:03:08", "zdarzenie": "narzedzie", "nazwa": "get_status"},
+    {"czas": "2026-12-06T09:03:09", "zdarzenie": "narzedzie", "nazwa": "propose_shedding"},
+    {"czas": "2026-12-06T09:03:15", "zdarzenie": "odpowiedz_agenta",
+     "tekst": "Plan odciążenia gotowy. Wykonaj przełączenia po kolei i napisz „zrobione”."},
+    {"czas": "2026-12-06T09:05:30", "zdarzenie": "wiadomosc_operatora", "tekst": "zrobione"},
+][::-1]  # najnowsze na górze, jak w prawdziwej skrzynce
+
 
 def wczytaj_czarna_skrzynke(ile: int = 15) -> list[dict]:
     """Ostatnie `ile` wpisów z blackbox.jsonl, najnowsze pierwsze. Brak pliku -> []. Uszkodzone linijki pomijamy."""
@@ -609,11 +622,12 @@ def sekcja_plan(plan: dict, risk: dict, risk_po: dict, bilans_po: dict, cfg: dic
 def sekcja_czarna_skrzynka() -> list[dict]:
     """Ostatnie kroki agenta i symulatora, najnowsze na górze. Zwraca starsze wpisy (te pod „Pokaż starsze”)."""
     wpisy = wczytaj_czarna_skrzynke()
+    przyklad = not wpisy  # brak prawdziwych wpisów: pokazujemy przykład, żeby karta nie była pusta
+    if przyklad:
+        wpisy = WPISY_PRZYKLADOWE
+    podpis = "przykładowe zdarzenia (demo)" if przyklad else f"{len(wpisy)} ostatnich wpisów"
     naglowek = (f'<div class="wx-wiersz" style="margin-bottom:4px;"><span class="wx-tytul">🗃️ Czarna skrzynka</span>'
-                f'<span class="wx-maly">{len(wpisy)} ostatnich wpisów</span></div>')
-    if not wpisy:
-        _rysuj(f'<div class="wx wx-karta">{naglowek}<div class="wx-maly">Brak zdarzeń.</div></div>')
-        return []
+                f'<span class="wx-maly">{podpis}</span></div>')
     widoczne = "".join(html_zdarzenia(w) for w in wpisy[:WIDOCZNE_WPISY])
     _rysuj(f'<div class="wx wx-karta">{naglowek}{widoczne}</div>')
     return wpisy[WIDOCZNE_WPISY:]  # starsze wpisy rysuje panel_na_zywo pod „Pokaż starsze”, już po głównej ramce

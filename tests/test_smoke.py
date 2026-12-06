@@ -621,6 +621,15 @@ def test_new_session_resets_patients():
         simulator.event("wypadek")
     print("OK nowy czat: wraca do stanu bazowego z pliku, reszta scenariusza bez zmian")
 
+def test_system_prompt_role():
+    """Model przedstawia się jako asystent inżyniera działu technicznego i nie obiecuje decyzji medycznych."""
+    p = agent.SYSTEM_PROMPT
+    assert "inżyniera działu technicznego" in p and "plan zasilania awaryjnego „jako kod”" in p
+    assert "decyzje medyczne należą do lekarza dyżurnego" in p and "nie audytujesz" in p
+    assert "dyżurnego elektryka" not in p, "stara rola użytkownika"
+    print("OK prompt systemowy: rola inżyniera działu technicznego")
+
+
 def test_panel_hosting_sessions():
     """Panel na hostingu: każda sesja ma własny scenariusz od stanu „po wypadku”, suwak jednej osoby nie zmienia
     drugiej, a wspólna baza telemetry.db zostaje nietknięta. Bez zmiennej panel dalej zapisuje do bazy."""
@@ -692,5 +701,6 @@ if __name__ == "__main__":
     test_wnioski_po_werdykcie_nie_da_sie()
     test_wnioski_nie_po_bledzie()
     test_walidator_liczb()
+    test_system_prompt_role()
     test_panel_hosting_sessions()
     test_stdio_handshake()
