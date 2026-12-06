@@ -48,18 +48,18 @@ Ta sekcja odpowiada na pytanie „co się dzieje, gdy wpisuję zdanie w Air”. 
 | `src/montecarlo.py` | Szansa dotrwania do dostawy (10 000 losowań) | `tools.risk_until_delivery` |
 | `src/simulator.py` | Ustawia scenariusz (reset, wypadek, awaria B), opcjonalnie „spala” paliwo w czasie | człowiek z terminala |
 | `src/dashboard.py` | Panel Streamlit: suwaki i wykresy; **nie używa modelu** | człowiek w przeglądarce |
-| `data/grid_config.yaml` | Rejestr szpitala: agregaty, krzywa spalania, 18 obwodów ze stanem ON/OFF | czyta `tools.load_config` (l. 46), zapisuje `tools.apply_state_change` (l. 314) |
-| `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami § | czyta `tools.search_procedures` (l. 283) |
+| `data/grid_config.yaml` | Rejestr szpitala: agregaty, krzywa spalania, 18 obwodów ze stanem ON/OFF | czyta `tools.load_config` (l. 46), zapisuje `tools.apply_state_change` (l. 317) |
+| `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami § | czyta `tools.search_procedures` (l. 286) |
 | `runtime/telemetry.db` | SQLite: scenariusz (paliwo, godzina, pacjenci, dostawa) | czyta `tools.read_scenario` (l. 67), zapisuje `tools.write_scenario` (l. 73) |
 | `runtime/blackbox.jsonl` | Czarna skrzynka: jedna linia JSON na zdarzenie | dopisuje `tools.log_blackbox` (l. 80), czyta panel (`dashboard.py` l. 65) |
-| `runtime/backups/` | Kopia `grid_config.yaml` przed każdą zmianą stanu | `tools.apply_state_change` (l. 315–317) |
+| `runtime/backups/` | Kopia `grid_config.yaml` przed każdą zmianą stanu | `tools.apply_state_change` (l. 318–320) |
 
 Ścieżki do tych plików są zdefiniowane w jednym miejscu: `src/tools.py` l. 22–29 (`CONFIG`, `PROCEDURES`, `DB`, `BLACKBOX`, `BACKUPS`). `runtime/` tworzy się sam przy imporcie `tools` (l. 29).
 
 ### 2.2. Start: Air uruchamia agenta
 
 1. Air czyta `~/.jetbrains/acp.json` (wzór: `acp.json.example`) i odpala `.venv/bin/python src/agent.py`.
-2. `agent.py` l. 192: `asyncio.run(main())` → l. 187 `main()` → l. 188 `acp.run_agent(WyspaAgent())`. Od tej chwili agent rozmawia z Air przez stdin/stdout (protokół ACP). Dlatego w `agent.py` i `tools.py` nie wolno używać `print()`: wszystko na stdout trafiłoby do protokołu.
+2. `agent.py` l. 208: `asyncio.run(main())` → l. 203 `main()` → l. 204 `acp.run_agent(WyspaAgent())`. Od tej chwili agent rozmawia z Air przez stdin/stdout (protokół ACP). Dlatego w `agent.py` i `tools.py` nie wolno używać `print()`: wszystko na stdout trafiłoby do protokołu.
 3. Air wywołuje `WyspaAgent.initialize` (l. 108), potem `new_session` (l. 113). Nowa sesja dostaje historię z jedną wiadomością: instrukcją systemową `SYSTEM_PROMPT` (l. 44).
 
 ### 2.3. Jedna tura rozmowy: `WyspaAgent.prompt` (`agent.py` l. 125–148)
@@ -111,67 +111,76 @@ Model może wywołać 7 funkcji. Każda sama czyta `data/grid_config.yaml` i `ru
 | `running_generators(cfg, sc)` | 101 | Sprawne agregaty; wyrzuca B, gdy `agregat_B_sprawny = 0` | — |
 | `burn_rate_l_h(gen, kW)` | 108 | Spalanie z krzywej, `np.interp` (l. 112) | — |
 | `generator_state(cfg, sc, kW)` | 115 | Dzieli obciążenie po równo (l. 119), liczy % i l/h każdego agregatu | — |
-| `runtime_hours(cfg, sc, kW, fuel)` | 127 | Symulacja co 15 min z mnożnikiem dobowym (l. 137) | `forecast.load_multiplier` |
+| `runtime_hours(cfg, sc, kW, fuel)` | 127 | Symulacja co 15 min z mnożnikiem dobowym (l. 138); kończy się, gdy obciążenie przekroczy moc agregatów (l. 139–140) | `forecast.load_multiplier` |
 | `forecast.load_multiplier(hour)` | `forecast.py` 40 | Mnożnik dla danej godziny | `forecast.hourly_profile` (l. 22) → CSV `data/hospital_load_profile.csv`, a bez niego `_FALLBACK` (l. 17) |
 | `montecarlo.chance_fuel_lasts(...)` | `montecarlo.py` 17 | 10 000 losowań dostawy i spalania | — |
-| `_checklist(obwody, stan)` | 195 | Zamienia obwody na kroki „rozdzielnia, wyłącznik, WYŁĄCZ…” | — |
+| `_checklist(obwody, stan)` | 198 | Zamienia obwody na kroki „rozdzielnia, wyłącznik, WYŁĄCZ…” | — |
 | `log_blackbox(zdarzenie, dane)` | 80 | Dopisuje linię do czarnej skrzynki | zapisuje `runtime/blackbox.jsonl` |
 
 **Narzędzia widoczne dla modelu** i ich drzewo wywołań:
 
 ```
-get_status()                      l.149   „jak jest teraz”
+get_status()                      l.152   „jak jest teraz”
  ├─ load_config() + read_scenario()
  ├─ total_load_kw()  → all_circuits() + patient_load_kw()          → 549,4 kW (BEZ mnożnika dobowego)
  ├─ generator_state(549,4)  → running_generators() + burn_rate_l_h() → 2 × 68,7%, 2 × 75,9 l/h
  └─ runtime_hours(549,4)  → forecast.load_multiplier() co 15 min    → 9,53 h (Z mnożnikiem)
 
-calc_balance(off_circuits)        l.173   „co jeśli odetniemy te obwody”
+calc_balance(off_circuits)        l.176   „co jeśli odetniemy te obwody”
  ├─ total_load_kw(off=...) → generator_state() → runtime_hours()
- └─ limit 80% z grid_config (l.179–180), nadwyżka ponad limit, czy dotrwamy do 12 h i do 16 h
+ └─ limit 80% z grid_config (l.182–183), nadwyżka ponad limit, czy dotrwamy do 12 h i do 16 h
 
-propose_shedding(target_runtime_h)   l.202   „co odciąć”
- ├─ cel = dostawa_max_h = 16 h (l.208), kandydaci = obwody ON z priorytetem > 1 (l.209)
- ├─ kolejność: priorytet 3 przed 2, w nim od najniższej wagi (l.210)
- ├─ pętla (l.220): dla każdego kandydata calc_balance(dotychczasowe + ten)
- │    ├─ agregat spadłby poniżej 30% → pomiń (l.225)
- │    ├─ decyzja_lekarza → także na listę pytań do lekarza (l.227)
- │    └─ stop, gdy obciążenie ≤ 80% i czas ≥ 16 h (ok(), l.215)
+propose_shedding(target_runtime_h)   l.205   „co odciąć”
+ ├─ cel = dostawa_max_h = 16 h (l.211), kandydaci = obwody ON z priorytetem > 1 (l.212)
+ ├─ kolejność: priorytet 3 przed 2, w nim od najniższej wagi (l.213)
+ ├─ pętla (l.223): dla każdego kandydata calc_balance(dotychczasowe + ten)
+ │    ├─ agregat spadłby poniżej 30% → pomiń (l.228)
+ │    ├─ decyzja_lekarza → także na listę pytań do lekarza (l.230)
+ │    └─ stop, gdy obciążenie ≤ 80% i czas ≥ 16 h (ok(), l.218)
  └─ wynik: odciac_bez_zgody_lekarza, wymaga_decyzji_lekarza, checklista_rozdzielnia (_checklist), bilans_po_planie
 
-risk_until_delivery(off_circuits) l.273   „jaka szansa”
+risk_until_delivery(off_circuits) l.276   „jaka szansa”
  ├─ total_load_kw(off=...) → runtime_hours()                        → np. 12,67 h
  └─ montecarlo.chance_fuel_lasts(12,67, 12, 16)                     → 20,5%
 
-propose_restore(fuel_added_l)     l.249   „co załączyć po dostawie”
+propose_restore(fuel_added_l)     l.252   „co załączyć po dostawie”
  └─ obwody OFF od priorytetu 2, od największej wagi; dokłada, dopóki obciążenie ≤ 80% i paliwo starcza na 16 h
 
-search_procedures(query)          l.283   „co mówi procedura”
+search_procedures(query)          l.286   „co mówi procedura”
  └─ szuka słów (pierwsze 5 liter) w linijkach „§x.y.” w data/PROCEDURY_SIECIOWE.md
 
 commit_switching(...)             agent.py l.170   jedyne narzędzie, które coś zapisuje (zob. 2.5)
 ```
 
-### 2.5. Zapis zmiany: `commit_switching` (`agent.py` l. 170–184)
+### 2.5. Zapis zmiany: `commit_switching` (`agent.py` l. 170–200)
 
 To jedyna droga, którą agent zmienia plik. Model nie pisze do pliku sam.
 
 ```
 model woła commit_switching(circuit_ids, state, reason)
  │
- ├─ tools.build_state_change(ids, state)   tools.py l.302
+ ├─ tools.build_state_change(ids, state)   tools.py l.305
  │    czyta data/grid_config.yaml i podmienia regexem „stan: ON” → „stan: OFF” w wierszach podanych ID;
- │    nieznane ID → ValueError (l.310). Zwraca (ścieżka, stary tekst, nowy tekst). Plik jeszcze NIE jest zmieniony.
+ │    nieznane ID → ValueError (l.313). Zwraca (ścieżka, stary tekst, nowy tekst). Plik jeszcze NIE jest zmieniony.
  │
- ├─ conn.request_permission(...)           agent.py l.173
- │    Air pokazuje diff grid_config.yaml i dwa przyciski: „Zatwierdź” / „Odrzuć”. Agent czeka na kliknięcie.
+ ├─ które z obwodów mają decyzja_lekarza (agent.py l.174–175) → od tego zależą przyciski (l.176–180)
  │
- ├─ „Zatwierdź” → tools.apply_state_change(...)   tools.py l.314
- │    1. kopia: runtime/backups/grid_config.RRRRMMDD-GGMMSS.yaml  (l.315–317)
- │    2. zapis nowego tekstu do data/grid_config.yaml            (l.318)
- │    3. wpis „zmiana_stanu_rozdzielni” do czarnej skrzynki      (l.319)
+ ├─ conn.request_permission(...)           agent.py l.181
+ │    Air pokazuje diff grid_config.yaml i przyciski. Agent czeka na kliknięcie.
+ │    bez obwodów lekarskich: „Zatwierdź” / „Odrzuć”
+ │    z obwodami lekarskimi:  „Zatwierdź bez obwodów lekarskich” (pierwszy, najbezpieczniejszy)
+ │                            / „Lekarz zgodził się na …: zatwierdź wszystko” / „Odrzuć”
  │
- └─ „Odrzuć” → wpis „odrzucono_zmiane” (l.183), wynik {"zapisano": false}
+ ├─ „Zatwierdź” albo zgoda lekarza → tools.apply_state_change(...)   agent.py l.188–192, tools.py l.317
+ │    (przy zgodzie lekarza powód dostaje dopisek „zgoda lekarza: …”, l.190–191)
+ │    1. kopia: runtime/backups/grid_config.RRRRMMDD-GGMMSS.yaml  (tools.py l.318–320)
+ │    2. zapis nowego tekstu do data/grid_config.yaml            (l.321)
+ │    3. wpis „zmiana_stanu_rozdzielni” do czarnej skrzynki      (l.322)
+ │
+ ├─ „bez obwodów lekarskich” → zapis tylko pozostałych obwodów (l.193–198);
+ │    gdy zostały same lekarskie: nic nie zapisuje, wynik {"zapisano": false, "powod": "… czeka na zgodę lekarza"}
+ │
+ └─ „Odrzuć” → wpis „odrzucono_zmiane” (l.199), wynik {"zapisano": false}
 ```
 
 Po zapisie każde następne `get_status`, `calc_balance` itd. czyta już nowy `grid_config.yaml`, bo każde narzędzie wczytuje plik od nowa (`load_config`, l. 46).
@@ -200,9 +209,9 @@ Panel i agent dzielą te same pliki. Suwak w panelu zmienia to, co zobaczy agent
 
 **Ty:** „Wypadek masowy, 20 osób… Co odcinamy?”
 1. `prompt` (l. 125) → `llm_chat` (l. 89). Model odpowiada wywołaniem, typowo `get_status()`.
-2. `run_tool` → `tools.get_status()` (l. 149) → 549,4 kW, 2 × 68,7%, 9,53 h (sekcje 4–6). JSON wraca do `history`.
-3. Drugi obrót: model woła `propose_shedding()` (l. 202). Pętla dobiera 9 obwodów, wołając `calc_balance` 9 razy (sekcja 7). Wynik: 6 obwodów na checklistę (12,67 h) i 3 pytania do lekarza (razem 16,19 h).
-4. Często trzeci obrót: `risk_until_delivery(...)` (l. 273) → Monte Carlo → 0% / 20,5% / 92% (sekcja 8).
+2. `run_tool` → `tools.get_status()` (l. 152) → 549,4 kW, 2 × 68,7%, 9,53 h (sekcje 4–6). JSON wraca do `history`.
+3. Drugi obrót: model woła `propose_shedding()` (l. 205). Pętla dobiera 9 obwodów, wołając `calc_balance` 9 razy (sekcja 7). Wynik: 6 obwodów na checklistę (12,67 h) i 3 pytania do lekarza (razem 16,19 h).
+4. Często trzeci obrót: `risk_until_delivery(...)` (l. 276) → Monte Carlo → 0% / 20,5% / 92% (sekcja 8).
 5. Model nie woła już narzędzi → `say` (l. 140): tekst planu w Air.
 
 **Ty:** „Zrobione.”
@@ -280,7 +289,7 @@ share = load_kw / len(gens)  # równy podział obciążenia między pracujące a
 - 68,7% leży między punktami 50% (58 l/h) i 75% (82 l/h) krzywej, więc interpolujemy liniowo: 58 + (68,675 − 50) / 25 × (82 − 58) = 58 + 0,747 × 24 = **75,9 l/h**.
 - Oba agregaty razem: **151,9 l/h**.
 
-`np.interp` poza zakresem bierze wartość brzegową: poniżej 25% liczy jak dla 25%, a powyżej 100% jak dla 100%. To drugie zaniża spalanie przy przeciążeniu (np. awaria agregatu B daje 137%).
+`np.interp` poza zakresem bierze wartość brzegową: poniżej 25% liczy jak dla 25%, a powyżej 100% jak dla 100%. To drugie zaniżałoby spalanie przy przeciążeniu (awaria agregatu B przy wypadku daje 137%), ale do tego nie dochodzi: `runtime_hours` kończy czas pracy, gdy obciążenie przekroczy moc agregatów (sekcja 6).
 
 **Sprawdź:**
 
@@ -294,12 +303,14 @@ Oczekiwane: dwa agregaty po `obciazenie_pct: 68.7, spalanie_l_h: 75.9` i `ręczn
 
 „Na płasko” wychodzi 1300 l / 151,9 l/h = **8,56 h**. Narzędzie podaje jednak **9,53 h**, bo symuluje kolejne kwadranse i mnoży obciążenie obwodów przez profil dobowy. W nocy szpital bierze mniej prądu, więc agregaty palą mniej.
 
-**Kod** (`src/tools.py` l. 127–144 i `src/forecast.py` l. 17 i 40):
+**Kod** (`src/tools.py` l. 127–147 i `src/forecast.py` l. 17 i 40):
 
 ```python
+capacity = sum(g["moc_kw"] for g in gens)               # łączna moc pracujących agregatów
 t, step, hour = 0.0, 0.25, sc["godzina_doby"]          # start 22:00, krok 15 min
 while fuel > 0 and t < 24 * 14:
     load = base * forecast.load_multiplier(hour) + patients   # pacjenci BEZ mnożnika
+    if load > capacity: return round(t, 2)             # ponad 100% mocy agregatów: wyłączą się (#16)
     burn = sum(g["spalanie_l_h"] for g in generator_state(cfg, sc, load)) * step
     if burn >= fuel:
         return round(t + step * fuel / burn, 2)        # ostatni, niepełny kwadrans
@@ -348,7 +359,7 @@ Oczekiwane na końcu: `koniec po 9.53 h` i `tools.get_status(): 9.53 h | na pła
 
 ## 7. Krok 4: plan odcięć, czyli 12,67 h i 16,19 h
 
-**Kod** (`src/tools.py` l. 202–233, w skrócie):
+**Kod** (`src/tools.py` l. 205–236, w skrócie):
 
 ```python
 target = sc["dostawa_max_h"]                                          # cel: 16 h (górna granica dostawy)
@@ -483,7 +494,7 @@ Czasy zgadzają się co do setnej. Szansa różni się o 0,2 punktu procentowego
 4. **Rozrzut ±7% to założenie,** a od niego zależą 20,5% i 92%.
 5. **Limity 80% i 30% to założenia** z przykładowych procedur.
 6. **Niespójność obciążenia:** panel pokazuje 549,4 kW bez mnożnika, a obliczenia czasu pracy używają 497,1 kW o 22:00. `simulator.py run` też spala paliwo według 549,4 kW, więc paliwo w symulacji ubywa szybciej, niż przewiduje `runtime_hours`.
-7. **Przy przeciążeniu powyżej 100%** krzywa spalania jest „ucięta” na 108 l/h, więc czas pracy jest zawyżony. W rzeczywistości przeciążony agregat by się wyłączył.
+7. **Przeciążenie powyżej 100% było liczone źle (naprawione, #16).** Krzywa spalania jest „ucięta” na 108 l/h, więc jeden agregat na 137% „palił” mniej niż dwa na 69%. Wypadek + awaria B dawały 12,04 h i 9,6% szansy, czyli więcej niż przed awarią (9,53 h, 0%). Teraz `runtime_hours` kończy czas pracy, gdy obciążenie przekroczy łączną moc agregatów: wypadek + awaria B daje 0 h i 0%. Plan odcięć po awarii się nie zmienił (6 obwodów + 2 pytania do lekarza, po planie 16,35 h przy 294,4 kW). Liczby demo bez awarii też się nie zmieniły.
 8. **`P2-PLANOWE`** ma priorytet 3 i jednocześnie wymaga lekarza, co jest sprzeczne z opisem priorytetów.
 
 ## 11. Sprzątanie
