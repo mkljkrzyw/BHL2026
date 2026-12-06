@@ -19,6 +19,10 @@ import streamlit as st
 
 import tools
 
+
+
+
+
 ODSWIEZANIE_S = 2   # co ile sekund panel sam czyta pliki od nowa
 SKALA_H = 48        # oś „Czy zdążymy przed dostawą?” w godzinach (tyle, ile ma suwak dostawy)
 WIDOCZNE_WPISY = 5  # tyle wpisów czarnej skrzynki widać od razu, reszta jest pod „Pokaż starsze”
