@@ -71,6 +71,31 @@ def test_agent_flow():
         shutil.move(backup, tools.CONFIG)
 
 
+def test_numbers_and_overload():
+    """Liczby demo (docs/ARCHITEKTURA.md §7) i scenariusz awarii agregatu B: awaria nie może wydłużać czasu pracy."""
+    A = ["P0-PRALNIA", "P1-KLIMA", "P2-KLIMA", "P3-KLIMA", "P0-WINDY", "P3-REZON"]
+    assert tools.calc_balance()["czas_do_konca_paliwa_h"] == 9.53
+    assert tools.calc_balance(A)["czas_do_konca_paliwa_h"] == 12.67
+
+    gen = tools.load_config()["agregaty"][0]
+    assert tools.burn_rate_l_h(gen, 1.373 * gen["moc_kw"]) > tools.burn_rate_l_h(gen, gen["moc_kw"]), \
+        "krzywa spalania nie może być ucięta na 100%"
+
+    tools.write_scenario(agregat_B_sprawny=0)
+    try:
+        s, r = tools.get_status(), tools.risk_until_delivery()
+        assert s["przeciazenie_kw"] > 0 and s["czas_do_konca_paliwa_h"] == 0 and s["czas_ogranicza"] == "przeciazenie"
+        assert r["szansa_dotrwania_pct"] == 0 and s["uwaga"]
+        p = tools.propose_shedding()
+        assert p["przeciazenie_przed_planem_kw"] > 0 and p["uwaga"].startswith("PILNE")
+        b = p["bilans_po_planie"]
+        assert b["nadwyzka_ponad_limit_kw"] == 0 and all(g["obciazenie_pct"] <= 80 for g in b["agregaty"])
+        print(f"OK awaria B: przeciążenie {s['przeciazenie_kw']} kW -> czas 0 h; po planie "
+              f"{b['agregaty'][0]['obciazenie_pct']}% agregatu A, {b['czas_do_konca_paliwa_h']} h")
+    finally:
+        tools.write_scenario(agregat_B_sprawny=1)  # wracamy do stanu „po wypadku”
+
+
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
@@ -88,5 +113,6 @@ if __name__ == "__main__":
     simulator.reset()
     simulator.event("wypadek")
     print("czas do końca paliwa:", tools.get_status()["czas_do_konca_paliwa_h"], "h")
+    test_numbers_and_overload()
     test_agent_flow()
     test_stdio_handshake()

@@ -35,15 +35,23 @@ plan = tools.propose_shedding()
 plan_ids = [c["id"] for c in plan["odciac_bez_zgody_lekarza"]]
 risk_after = tools.risk_until_delivery(plan_ids)
 
+if s["uwaga"]:
+    st.error(s["uwaga"])
+
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Zostało paliwa na", f"{s['czas_do_konca_paliwa_h']} h")
-c2.metric("Obciążenie", f"{s['obciazenie_calkowite_kw']} kW")
+c1.metric("Zostało paliwa na", f"{s['czas_do_konca_paliwa_h']} h",
+          help="Krótszy z: czas do końca paliwa, czas do przeciążenia agregatów. "
+               f"Teraz ogranicza: {s['czas_ogranicza']}.")
+c2.metric("Obciążenie teraz", f"{s['obciazenie_teraz_kw']} kW",
+          help=f"Suma mocy włączonych obwodów i pacjentów: {s['obciazenie_calkowite_kw']} kW, "
+               "przemnożona przez profil dobowy (w nocy szpital bierze mniej). "
+               f"Moc pracujących agregatów: {s['moc_agregatow_kw']} kW.")
 c3.metric("Szansa dotrwania do dostawy", f"{risk['szansa_dotrwania_pct']}%")
 c4.metric("…po odcięciach priorytetu 3", f"{risk_after['szansa_dotrwania_pct']}%",
           delta=f"{risk_after['szansa_dotrwania_pct'] - risk['szansa_dotrwania_pct']:+.1f} pp")
 
 st.subheader("Agregaty")
-st.dataframe(s["agregaty"], use_container_width=True)
+st.dataframe(s["agregaty"], width="stretch")
 
 st.subheader("Piętra")
 cfg = tools.load_config()

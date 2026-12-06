@@ -124,12 +124,14 @@ share = load_kw / len(gens)  # równy podział obciążenia między pracujące a
 - 68,7% leży między punktami 50% (58 l/h) i 75% (82 l/h) krzywej, więc interpolujemy liniowo: 58 + (68,675 − 50) / 25 × (82 − 58) = 58 + 0,747 × 24 = **75,9 l/h**.
 - Oba agregaty razem: **151,9 l/h**.
 
-`np.interp` poza zakresem bierze wartość brzegową: poniżej 25% liczy jak dla 25%, a powyżej 100% jak dla 100%. To drugie zaniża spalanie przy przeciążeniu (np. awaria agregatu B daje 137%).
+Poniżej 25% liczymy jak dla 25% (ostrożnie). Powyżej 100% krzywa jest przedłużana nachyleniem ostatniego odcinka (+26 l/h na 25%). Do 6.12.2026 była ucięta na 108 l/h, przez co awaria agregatu B *wydłużała* czas pracy (12,04 h zamiast 9,53 h). Teraz takie przeciążenie jest wykrywane osobno (sekcja 10, punkt 7).
+
+Te 68,7% to obciążenie przy **pełnym** poborze obwodów (`calc_balance`). `get_status()` pokazuje agregaty w stanie **teraz**, z profilem dobowym: o 22:00 to 497,1 kW, czyli 62,1% i 69,7 l/h na agregat.
 
 **Sprawdź:**
 
 ```bash
-.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools; print(tools.get_status()['agregaty']); print('ręcznie:', round(58 + (68.675-50)/25*24, 1), 'l/h')"
+.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools; print(tools.calc_balance()['agregaty']); print('ręcznie:', round(58 + (68.675-50)/25*24, 1), 'l/h')"
 ```
 
 Oczekiwane: dwa agregaty po `obciazenie_pct: 68.7, spalanie_l_h: 75.9` i `ręcznie: 75.9 l/h`.
@@ -170,7 +172,7 @@ def load_multiplier(hour): return hourly_profile()[int(hour) % 24]
 
 O 7:00 zostaje 82,4 l, a spalanie wynosi 156,8 l/h. Paliwo kończy się po 9 h + ok. 0,53 h, czyli **9,53 h**.
 
-**Uwaga:** `get_status()` pokazuje obciążenie **bez** mnożnika (549,4 kW), a czas pracy liczy **z** mnożnikiem (497,1 kW o 22:00). Dlatego panel i liczby w kodzie wyglądają na niespójne.
+**Uwaga:** `get_status()` podaje oba obciążenia: `obciazenie_calkowite_kw` = 549,4 kW (pełny pobór, na nim liczymy limity) i `obciazenie_teraz_kw` = 497,1 kW (z mnożnikiem o 22:00, na nim liczy się spalanie). Panel pokazuje „Obciążenie teraz”, a pełny pobór jest w podpowiedzi.
 
 **Sprawdź** (wypisuje tabelę powyżej):
 
@@ -326,9 +328,11 @@ Czasy zgadzają się co do setnej. Szansa różni się o 0,2 punktu procentowego
 3. **Moce obwodów i kW na pacjenta są przykładowe** (A7).
 4. **Rozrzut ±7% to założenie,** a od niego zależą 20,5% i 92%.
 5. **Limity 80% i 30% to założenia** z przykładowych procedur.
-6. **Niespójność obciążenia:** panel pokazuje 549,4 kW bez mnożnika, a obliczenia używają 497,1 kW o 22:00.
-7. **Przy przeciążeniu powyżej 100%** krzywa spalania jest „ucięta” na 108 l/h, więc czas pracy jest zawyżony. W rzeczywistości przeciążony agregat by się wyłączył.
+6. ~~Niespójność obciążenia~~ **naprawione 6.12.2026:** `get_status()` i panel pokazują obciążenie „teraz” (497,1 kW), a pełny pobór (549,4 kW) jest osobnym polem. `simulator.py run` odejmuje paliwo według spalania „teraz”, tak samo jak prognoza.
+7. ~~Krzywa ucięta na 100%~~ **naprawione 6.12.2026:** krzywa jest przedłużana powyżej 100%. Obciążenie ponad moc pracujących agregatów daje `przeciazenie_kw` > 0, czas 0 h, szansę 0% i `uwaga` „PRZECIĄŻENIE”. Wypadek + awaria B: dawniej 12,04 h i 9,6%, teraz 0 h, 0% i plan „PILNE”.
 8. **`P2-PLANOWE`** ma priorytet 3 i jednocześnie wymaga lekarza, co jest sprzeczne z opisem priorytetów.
+9. **Jeden agregat zamiast dwóch przy małym obciążeniu:** przy 256,4 kW jeden agregat (64%) pali 71,5 l/h, a dwa (po 32%) 81,5 l/h. Model zawsze dzieli obciążenie na wszystkie sprawne agregaty. Wyłączenie jednego ma sens tylko do ok. 80% mocy pozostałego (320 kW) i kosztem rezerwy. To nowa funkcja, nie błąd.
+10. **Prądy rozruchowe i moc bierna (kVA)** nie są liczone; model zna tylko moc czynną w stanie ustalonym. Rozruch rezonansu, wind czy sprężarek przy obciążeniu blisko 80% może chwilowo przeciążyć agregat.
 
 ## 11. Sprzątanie
 
