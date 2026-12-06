@@ -43,6 +43,24 @@ DEFAULT_SCENARIO = {
 }
 
 
+# Stan bazowy: do niego wraca `simulator.py reset` (całość) i nowy czat agenta (tylko klucze z `nowy_czat_przywraca`).
+BASELINE_FILE = BASE / "data" / "stan_bazowy.yaml"
+_PACJENCI_KLUCZE = ["pacjenci_OIOM", "pacjenci_SOR", "sale_blok"]
+
+
+def load_baseline() -> tuple[dict, list[str]]:
+    """(stan bazowy, klucze przywracane przy nowym czacie). Brak pliku = DEFAULT_SCENARIO i sami pacjenci.
+    Nieznany klucz w pliku to błąd (literówka nie może po cichu zostać zignorowana)."""
+    raw = yaml.safe_load(BASELINE_FILE.read_text(encoding="utf-8")) if BASELINE_FILE.exists() else None
+    raw = raw or {}
+    stan = {**DEFAULT_SCENARIO, **(raw.get("stan_bazowy") or {})}
+    klucze = list(raw.get("nowy_czat_przywraca") or _PACJENCI_KLUCZE)
+    bad = sorted((set(stan) | set(klucze)) - set(DEFAULT_SCENARIO))
+    if bad:
+        raise ValueError(f"{BASELINE_FILE.name}: nieznane klucze {', '.join(bad)}. Dozwolone: {', '.join(DEFAULT_SCENARIO)}.")
+    return stan, klucze
+
+
 # ---------- dane ----------
 
 def load_config() -> dict:
@@ -84,8 +102,12 @@ def write_scenario(**values) -> dict:
 _PACJENCI = {"oiom": ("pacjenci_OIOM", "OIOM"), "sor": ("pacjenci_SOR", "SOR"), "sale": ("sale_blok", "sale")}
 
 
-def set_patients(oiom: int | None = None, sor: int | None = None, sale: int | None = None) -> dict:
-    """Ustawia w scenariuszu liczbę dodatkowych pacjentów (stan teraz, nie przyrost). Podane liczby zastępują stare."""
+def set_patients(oiom: int | None = None, sor: int | None = None, sale: int | None = None,
+                 tryb: str = "ustaw") -> dict:
+    """Zapisuje w scenariuszu liczbę dodatkowych pacjentów. tryb="ustaw": podane liczby zastępują stare (stan teraz);
+    tryb="dodaj": podane liczby doliczają się do obecnych (kto przyjechał jeszcze). Sumę liczy kod, nie model."""
+    if tryb not in ("ustaw", "dodaj"):
+        raise ValueError(f"Nieznany tryb: {tryb!r} (ustaw albo dodaj).")
     sc, new, zmiany = read_scenario(), {}, {}
     for arg, v in (("oiom", oiom), ("sor", sor), ("sale", sale)):
         if v is None:
@@ -99,11 +121,13 @@ def set_patients(oiom: int | None = None, sor: int | None = None, sale: int | No
             raise ValueError(f"{nazwa}: {v!r} to nie liczba całkowita.") from None
         if n < 0:
             raise ValueError(f"{nazwa}: {v} jest ujemne, liczba pacjentów to 0 albo więcej.")
+        if tryb == "dodaj":
+            n += sc[key]
         new[key], zmiany[nazwa] = n, [int(sc[key]), int(n)]
     if not new:
         raise ValueError("Podaj co najmniej jedną liczbę: oiom, sor albo sale.")
     write_scenario(**new)
-    return {"zrodlo": "tools.set_patients() — zapis do scenariusza w telemetry.db", "zmiany": zmiany}
+    return {"zrodlo": "tools.set_patients() — zapis do scenariusza w telemetry.db", "tryb": tryb, "zmiany": zmiany}
 
 
 def log_blackbox(event: str, data: dict) -> None:

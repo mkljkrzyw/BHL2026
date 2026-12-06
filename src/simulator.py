@@ -24,7 +24,7 @@ SIM_MINUTES_PER_TICK = 2.0  # 2 s rzeczywiste = 2 min symulacji
 def reset():
     with tools._db() as con:
         con.execute("DELETE FROM scenario")
-    print(json.dumps(tools.write_scenario(**tools.DEFAULT_SCENARIO), ensure_ascii=False, indent=1))
+    print(json.dumps(tools.write_scenario(**tools.load_baseline()[0]), ensure_ascii=False, indent=1))
 
 
 def event(name: str):
