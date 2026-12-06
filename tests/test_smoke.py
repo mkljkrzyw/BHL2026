@@ -37,9 +37,8 @@ class FakeConn:
 
 SCRIPT = [  # odpowiedzi „modelu” po kolei
     {"content": "", "tool_calls": [{"name": "get_status", "arguments": {}}]},
-    {"content": "", "tool_calls": [{"name": "propose_shedding", "arguments": {}}]},
     {"content": "", "tool_calls": [{"name": "search_procedures", "arguments": {"query": "nagły wzrost obciążenia pacjentów"}}]},
-    {"content": "Plan gotowy [źródło: propose_shedding()].", "tool_calls": []},
+    {"content": "", "tool_calls": [{"name": "propose_shedding", "arguments": {}}]},  # plan pokazuje kod i kończy turę
     {"content": "", "tool_calls": [{"name": "commit_switching", "arguments": {
         "circuit_ids": ["P0-PRALNIA"], "state": "OFF", "reason": "test"}}]},
     {"content": "Zapisano.", "tool_calls": []},
@@ -72,6 +71,63 @@ def test_agent_flow():
         print(f"OK agent: {len(conn.updates)} aktualizacji sesji, 1 prośba o zgodę z diffem")
     finally:
         shutil.move(backup, tools.CONFIG)
+
+
+def _tury(script, *wiadomosci):
+    """Uruchamia agenta ze skryptowanym modelem. Zwraca (tekst widoczny dla operatora na każdą turę, agent, sesja)."""
+    async def llm(messages):
+        return script.pop(0)
+    agent.llm_chat = llm
+    a, conn = agent.WyspaAgent(), FakeConn()
+    a.on_connect(conn)
+
+    async def go():
+        sid = (await a.new_session(cwd=str(BASE))).session_id
+        wyniki = []
+        for m in wiadomosci:
+            n = len(conn.updates)
+            await a.prompt(sid, [agent.text(m)])
+            wyniki.append("".join(u.content.text for u in conn.updates[n:]
+                                  if getattr(u, "session_update", "") == "agent_message_chunk"))
+        return wyniki, sid
+    wyniki, sid = asyncio.run(go())
+    return wyniki, a, sid
+
+
+def test_plan_from_code():
+    """Plan odcięcia składa kod z wyniku narzędzia: model po propose_shedding nie jest już pytany i niczego nie dopisuje."""
+    simulator.reset()
+    simulator.event("wypadek")
+    p = tools.propose_shedding()
+    auto = [c["id"] for c in p["odciac_bez_zgody_lekarza"]]
+    doc = [d["id"] for d in p["wymaga_decyzji_lekarza"]]
+    assert auto and doc, "scenariusz wypadek ma dawać odcięcia i pytanie do lekarza"
+    script = [{"content": "", "tool_calls": [{"name": "propose_shedding", "arguments": {}}]},
+              {"content": "ZMYŚLONY TEKST modelu", "tool_calls": []}]
+    (tekst,), a, sid = _tury(script, "Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?")
+    assert len(script) == 1 and "ZMYŚLONY" not in tekst, "po planie model nie ma już pisać"
+    for linia in p["checklista_rozdzielnia"] + [d["pytanie"] for d in p["wymaga_decyzji_lekarza"]]:
+        assert linia in tekst, f"w tekście dla operatora brak: {linia}"
+    for ids in ([], auto, auto + doc):  # liczby z narzędzi: teraz, po checkliście, ze zgodą lekarza
+        assert str(tools.calc_balance(ids)["czas_do_konca_paliwa_h"]) in tekst
+        assert str(tools.risk_until_delivery(ids)["szansa_dotrwania_pct"]) in tekst
+    hist = a.sessions[sid][-2]["content"]  # model zna z historii tylko ID: co wolno zapisać, a czego nie bez lekarza
+    assert all(i in hist for i in auto + doc), hist
+    # po wyjściu z tury „Zrobione” idzie do modelu jak zwykle
+    backup = tools.CONFIG.with_name("grid_config.yaml.testbak")
+    shutil.copy2(tools.CONFIG, backup)
+    try:
+        _, _, new = tools.build_state_change(["P0-PRALNIA"], "OFF")
+        tools.apply_state_change(new, "test", ["P0-PRALNIA"], "OFF")  # żeby było co załączać po dostawie
+        script2 = [{"content": "", "tool_calls": [{"name": "propose_restore", "arguments": {"fuel_added_l": 2000}}]},
+                   {"content": "ZMYŚLONY TEKST modelu", "tool_calls": []}]
+        (tekst2,), _, _ = _tury(script2, "Przyjechała cysterna, dowieźli 2000 l. Co załączyć?")
+        r = tools.propose_restore(2000)
+        assert r["checklista_rozdzielnia"], "po dostawie 2000 l pralnia ma dać się załączyć"
+        assert len(script2) == 1 and all(l in tekst2 for l in r["checklista_rozdzielnia"])
+    finally:
+        shutil.move(backup, tools.CONFIG)
+    print("OK plan pisze kod: pełna checklista, pytania do lekarza i liczby z narzędzi, model nie dopisuje")
 
 
 def test_doctor_consent():
@@ -197,6 +253,7 @@ if __name__ == "__main__":
     simulator.event("wypadek")
     print("czas do końca paliwa:", tools.get_status()["czas_do_konca_paliwa_h"], "h")
     test_overload()
+    test_plan_from_code()
     test_agent_flow()
     test_doctor_consent()
     test_tool_whitelist()

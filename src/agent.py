@@ -98,6 +98,45 @@ def text(t: str) -> TextContentBlock:
     return TextContentBlock(type="text", text=t)
 
 
+def _wariant(ids: list[str]) -> str:
+    b = tools.calc_balance(ids)
+    h = f"{b['czas_do_konca_paliwa_h']} h" + (" (do przeciążenia)" if b["czas_ogranicza"] == "przeciazenie" else "")
+    return f"{h}, szansa dotrwania do dostawy {tools.risk_until_delivery(ids)['szansa_dotrwania_pct']}%"
+
+
+def final_text(name: str, r: dict) -> str:
+    """Plan dla operatora składa kod z wyniku narzędzia (model 14B gubił pytania do lekarza i zmyślał obwody).
+    Pusty tekst = odpowiedź pisze model."""
+    if "blad" in r or name not in ("propose_shedding", "propose_restore"):
+        return ""
+    if name == "propose_restore":
+        return (f"**Po dostawie: {r['paliwo_po_dostawie_l']} l, paliwa na {r['czas_do_konca_paliwa_po_h']} h** "
+                "[źródło: propose_restore()]\n\n**Checklista załączeń:**\n"
+                + "\n".join(r["checklista_rozdzielnia"] or ["Nic nie można bezpiecznie załączyć."]) + "\n\n")
+    auto, doc = [c["id"] for c in r["odciac_bez_zgody_lekarza"]], r["wymaga_decyzji_lekarza"]
+    lines = ["**Plan odciążenia** [źródło: propose_shedding()]", r["uwaga"],
+             f"- Teraz: {_wariant([])}", f"- Po checkliście: {_wariant(auto)}"]
+    if doc:
+        lines.append(f"- Ze zgodą lekarza: {_wariant(auto + [d['id'] for d in doc])}")
+    lines += ["", "**Checklista dla rozdzielni:**", *(r["checklista_rozdzielnia"] or ["Brak odcięć."])]
+    if doc:
+        lines += ["", "**Pytania do lekarza dyżurnego** (przekaż osobiście lub radiotelefonem) [PROCEDURY_SIECIOWE.md §1.3]:",
+                  *[f"- {d['pytanie']}" for d in doc]]
+    return "\n".join(lines) + "\n\n"
+
+
+def short_result(name: str, r: dict) -> dict:
+    """Co z wyniku narzędzia trafia do historii modelu: plan widzi operator, model potrzebuje tylko ID do zapisu."""
+    if "blad" in r:
+        return r
+    if name == "propose_shedding":
+        return {"pokazano_operatorowi": True, "po_zrobione_zapisz": [c["id"] for c in r["odciac_bez_zgody_lekarza"]],
+                "NIE_zapisuj_bez_zgody_lekarza": [c["id"] for c in r["wymaga_decyzji_lekarza"]]}
+    if name == "propose_restore":
+        return {"pokazano_operatorowi": True, "mozna_zalaczyc": [c["id"] for c in r["mozna_zalaczyc"]]}
+    return r
+
+
 class WyspaAgent:
     def __init__(self) -> None:
         self.conn: Any = None
@@ -141,10 +180,18 @@ class WyspaAgent:
                 await self.say(session_id, reply["content"])
                 tools.log_blackbox("odpowiedz_agenta", {"tekst": reply["content"]})
                 return PromptResponse(stop_reason="end_turn")
+            pokazane = []
             for call in reply["tool_calls"]:
                 result = await self.run_tool(session_id, call["name"], call["arguments"])
                 history.append({"role": "tool", "tool_name": call["name"],
-                                "content": json.dumps(result, ensure_ascii=False)})
+                                "content": json.dumps(short_result(call["name"], result), ensure_ascii=False)})
+                pokazane.append(final_text(call["name"], result))
+            if any(pokazane):  # plan pokazuje kod i kończy turę, bez drugiego wywołania modelu
+                out = "".join(pokazane)
+                await self.say(session_id, out)
+                history.append({"role": "assistant", "content": "Wynik pokazany operatorowi."})
+                tools.log_blackbox("odpowiedz_agenta", {"tekst": out})
+                return PromptResponse(stop_reason="end_turn")
         await self.say(session_id, "Przerwano: za dużo kroków narzędzi. Spróbuj zadać pytanie prościej.")
         return PromptResponse(stop_reason="max_turn_requests")
 
