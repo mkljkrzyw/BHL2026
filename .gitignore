@@ -3,3 +3,8 @@ __pycache__/
 runtime/
 *.testbak
 .DS_Store
+.idea/
+.vscode/
+*.pyc
+.env
+Thumbs.db
