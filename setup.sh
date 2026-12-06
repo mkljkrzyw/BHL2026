@@ -2,7 +2,7 @@
 # Wyspa Energetyczna — przygotowanie środowiska na macOS/Linux.
 # Uruchom w katalogu repo:
 #   bash setup.sh          (venv + pakiety)
-#   bash setup.sh --test   (plus test_smoke.py)
+#   bash setup.sh --test   (plus tests/test_smoke.py)
 # Skrypt można uruchamiać wielokrotnie: istniejący .venv zostaje, pakiety są doinstalowane.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -22,8 +22,8 @@ fi
 "$PY" -c "import acp, ollama, yaml, numpy, streamlit; print('Pakiety OK')"
 
 if [ "${1:-}" = "--test" ]; then
-    echo "test_smoke.py resetuje scenariusz w telemetry.db do stanu „po wypadku”."
-    "$PY" test_smoke.py
+    echo "tests/test_smoke.py resetuje scenariusz w runtime/telemetry.db do stanu „po wypadku”."
+    "$PY" tests/test_smoke.py
 fi
 
 if ! command -v ollama >/dev/null 2>&1; then
@@ -39,12 +39,12 @@ Gotowe. Wpis do ~/.jetbrains/acp.json:
   "agent_servers": {
     "Wyspa Energetyczna": {
       "command": "$PY",
-      "args": ["$ROOT/agent.py"],
+      "args": ["$ROOT/src/agent.py"],
       "env": { "WYSPA_MODEL": "qwen3:14b" }
     }
   }
 }
 
-Dalej: .venv/bin/python simulator.py reset
-       .venv/bin/streamlit run dashboard.py
+Dalej: .venv/bin/python src/simulator.py reset
+       .venv/bin/streamlit run src/dashboard.py
 EOF

@@ -1,10 +1,10 @@
 """Symulator szpitala na zasilaniu awaryjnym (zastępuje prawdziwe czujniki i sterowniki agregatów).
 
 Użycie:
-  python simulator.py reset            # scenariusz startowy: 9. godzina blackoutu, 1300 l paliwa
-  python simulator.py wypadek          # wypadek masowy: +4 OIOM, +14 SOR, 2 sale operacyjne
-  python simulator.py awaria_B         # drugi scenariusz: pada agregat B
-  python simulator.py run              # pętla: co 2 s ubywa paliwa i płynie czas (1 s = 1 min symulacji)
+  python src/simulator.py reset            # scenariusz startowy: 9. godzina blackoutu, 1300 l paliwa
+  python src/simulator.py wypadek          # wypadek masowy: +4 OIOM, +14 SOR, 2 sale operacyjne
+  python src/simulator.py awaria_B         # drugi scenariusz: pada agregat B
+  python src/simulator.py run              # pętla: co 2 s ubywa paliwa i płynie czas (1 s = 1 min symulacji)
 
 W rzeczywistości te dane przychodziłyby ze sterowników agregatów (Modbus), analizatorów w rozdzielni
 albo z ręcznego wpisu dyżurnego.

@@ -1,7 +1,7 @@
 """Test dymny bez Ollamy i bez IDE: narzędzia + przebieg agenta ze skryptowanym modelem + handshake ACP po stdio.
 
-Uruchom:  .venv/bin/python test_smoke.py          (macOS/Linux)
-          .venv/Scripts/python.exe test_smoke.py   (Windows)
+Uruchom:  .venv/bin/python tests/test_smoke.py          (macOS/Linux)
+          .venv/Scripts/python.exe tests/test_smoke.py   (Windows)
 """
 import asyncio
 import json
@@ -10,11 +10,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-import agent
-import simulator
-import tools
+BASE = Path(__file__).resolve().parent.parent / "src"
+sys.path.insert(0, str(BASE))  # kod agenta leży w src/
 
-BASE = Path(__file__).resolve().parent
+import agent  # noqa: E402
+import simulator  # noqa: E402
+import tools  # noqa: E402
 
 
 class FakeConn:
@@ -47,8 +48,8 @@ async def scripted_llm(messages):
 
 
 def test_agent_flow():
-    backup = BASE / "grid_config.yaml.testbak"
-    shutil.copy2(BASE / "grid_config.yaml", backup)
+    backup = tools.CONFIG.with_name("grid_config.yaml.testbak")
+    shutil.copy2(tools.CONFIG, backup)
     try:
         agent.llm_chat = scripted_llm
         a, conn = agent.WyspaAgent(), FakeConn()
@@ -64,10 +65,10 @@ def test_agent_flow():
         assert len(conn.permissions) == 1, "commit_switching musi poprosić o zgodę"
         diff = conn.permissions[0].content[0]
         assert "stan: OFF" in diff.new_text and diff.type == "diff"
-        assert "P0-PRALNIA" in (BASE / "grid_config.yaml").read_text(encoding="utf-8")
+        assert "P0-PRALNIA" in tools.CONFIG.read_text(encoding="utf-8")
         print(f"OK agent: {len(conn.updates)} aktualizacji sesji, 1 prośba o zgodę z diffem")
     finally:
-        shutil.move(backup, BASE / "grid_config.yaml")
+        shutil.move(backup, tools.CONFIG)
 
 
 def test_stdio_handshake():

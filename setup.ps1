@@ -1,7 +1,7 @@
 # Wyspa Energetyczna - przygotowanie srodowiska na Windows.
 # Uruchom w katalogu repo:
 #   powershell -ExecutionPolicy Bypass -File setup.ps1          (venv + pakiety)
-#   powershell -ExecutionPolicy Bypass -File setup.ps1 -Test    (plus test_smoke.py)
+#   powershell -ExecutionPolicy Bypass -File setup.ps1 -Test    (plus tests/test_smoke.py)
 # Skrypt mozna uruchamiac wielokrotnie: istniejacy .venv zostaje, pakiety sa doinstalowane.
 param([switch]$Test)
 
@@ -28,8 +28,8 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
 if ($LASTEXITCODE) { exit 1 }
 
 if ($Test) {
-    Write-Host "test_smoke.py resetuje scenariusz w telemetry.db do stanu 'po wypadku'."
-    & $Py test_smoke.py
+    Write-Host "tests/test_smoke.py resetuje scenariusz w runtime/telemetry.db do stanu 'po wypadku'."
+    & $Py tests/test_smoke.py
     if ($LASTEXITCODE) { exit 1 }
 }
 
@@ -40,7 +40,7 @@ if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
 }
 
 $PyJson = $Py.Replace("\", "\\")
-$AgentJson = (Join-Path $PSScriptRoot "agent.py").Replace("\", "\\")
+$AgentJson = (Join-Path $PSScriptRoot "src\agent.py").Replace("\", "\\")
 Write-Host ""
 Write-Host "Gotowe. Wpis do $env:USERPROFILE\.jetbrains\acp.json:"
 Write-Host @"
@@ -55,5 +55,5 @@ Write-Host @"
 }
 "@
 Write-Host ""
-Write-Host "Dalej: .venv\Scripts\python.exe simulator.py reset"
-Write-Host "       .venv\Scripts\streamlit.exe run dashboard.py"
+Write-Host "Dalej: .venv\Scripts\python.exe src/simulator.py reset"
+Write-Host "       .venv\Scripts\streamlit.exe run src/dashboard.py"

@@ -11,7 +11,7 @@ import csv
 from functools import lru_cache
 from pathlib import Path
 
-PROFILE = Path(__file__).resolve().parent / "data" / "hospital_load_profile.csv"
+PROFILE = Path(__file__).resolve().parent.parent / "data" / "hospital_load_profile.csv"
 
 # Przybliżenie do czasu podpięcia danych DOE (średnia = 1.0).
 _FALLBACK = [0.86, 0.84, 0.83, 0.83, 0.84, 0.88, 0.95, 1.04, 1.10, 1.13, 1.14, 1.14,

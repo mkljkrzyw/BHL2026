@@ -2,7 +2,7 @@
   "agent_servers": {
     "Wyspa Energetyczna": {
       "command": "/ABSOLUTNA/SCIEZKA/DO/BHL2026/.venv/bin/python",
-      "args": ["/ABSOLUTNA/SCIEZKA/DO/BHL2026/agent.py"],
+      "args": ["/ABSOLUTNA/SCIEZKA/DO/BHL2026/src/agent.py"],
       "env": {
         "WYSPA_MODEL": "qwen3:14b"
       }

@@ -1,6 +1,6 @@
 # Do zrobienia: weryfikacja faktów i dopasowanie problemu
 
-Lista zadań badawczych. Każde zadanie da się zrobić osobno: przez człowieka albo przez agenta AI. Kontekst projektu: [PROJEKT.md](PROJEKT.md). Dotychczasowe raporty: [docs/research/](docs/research/).
+Lista zadań badawczych. Każde zadanie da się zrobić osobno: przez człowieka albo przez agenta AI. Kontekst projektu: [PROJEKT.md](PROJEKT.md). Dotychczasowe raporty: [docs/research/](research/).
 
 **Po co:** cały punkt 2 w PROJEKT.md (problem), liczby w `grid_config.yaml` i powołania na normy muszą być prawdziwe i sprawdzone w źródle pierwotnym, zanim trafią na slajd. Część z nich to dziś wnioski albo dane z drugiej ręki.
 
@@ -167,7 +167,7 @@ Gotowe dla każdego: cytat ze źródła pierwotnego + werdykt (potwierdzone / po
 | C7 się nie potwierdzi (szpitale mają automatyczne zrzucanie obciążeń) | Teza: „automatyka zrzuca według stałych priorytetów i nie zna paliwa, dostaw ani pacjentów”, zamiast „wszystko ręcznie” |
 | Któraś liczba NIK (C6) jest inna | Poprawiamy liczbę; jeśli nie da się jej potwierdzić, usuwamy ze slajdu |
 | Twierdzenie z C jest fałszywe | Usuwamy je z PROJEKT.md i README, wpis do „Czego NIE twierdzimy” (§2.3) |
-| A1/A3/A7 dały realne dane | Podmieniamy wartości w `grid_config.yaml`, uruchamiamy `test_smoke.py`, aktualizujemy oczekiwane liczby w ARCHITEKTURA.md §7 i PROJEKT.md §6 |
+| A1/A3/A7 dały realne dane | Podmieniamy wartości w `grid_config.yaml`, uruchamiamy `tests/test_smoke.py`, aktualizujemy oczekiwane liczby w ARCHITEKTURA.md §7 i PROJEKT.md §6 |
 
 - **Gotowe, gdy:** każde zdanie w PROJEKT.md §2 ma źródło pierwotne, a w `docs/weryfikacja/E1.md` jest lista wprowadzonych zmian.
 

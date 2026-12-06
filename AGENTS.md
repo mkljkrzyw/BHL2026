@@ -4,8 +4,8 @@ Instrukcje dla każdego asystenta AI w tym repo (Copilot, Claude Code, Junie, Cu
 
 Projekt: „Wyspa Energetyczna”, lokalny agent AI dla dyżurnego elektryka szpitala w blackoucie (BHL 2026). Czterech ludzi pracuje równolegle, a każdy musi rozumieć każdą linijkę, która trafia do repo. Dlatego obowiązuje poniższy protokół.
 
-- Po co projekt istnieje i co ustaliliśmy: [PROJEKT.md](PROJEKT.md) (decyzje D1–D16, pakiety P1–P7).
-- Jak kod jest zbudowany, API narzędzi, pułapki: [ARCHITEKTURA.md](ARCHITEKTURA.md). Przeczytaj przed każdą propozycją zmiany w kodzie.
+- Po co projekt istnieje i co ustaliliśmy: [PROJEKT.md](docs/PROJEKT.md) (decyzje D1–D16, pakiety P1–P7).
+- Jak kod jest zbudowany, API narzędzi, pułapki: [ARCHITEKTURA.md](docs/ARCHITEKTURA.md). Przeczytaj przed każdą propozycją zmiany w kodzie.
 
 ## Protokół: propozycja → analiza → zgoda → zmiana
 
@@ -13,7 +13,7 @@ Pliki w repo zmieniasz dopiero po wyraźnej zgodzie człowieka na konkretną pro
 
 ### Krok 1. Rozpoznanie (tylko odczyt)
 
-Czytaj pliki, szukaj użyć (`grep`), uruchamiaj `.venv/bin/python test_smoke.py` (Windows: `.venv\Scripts\python.exe test_smoke.py`) na obecnym stanie. Brak `.venv` → `setup.sh` / `setup.ps1`. Wolno wszystko, co niczego nie zapisuje w repo. Szkice kodu pokazujesz w odpowiedzi, nie w plikach.
+Czytaj pliki, szukaj użyć (`grep`), uruchamiaj `.venv/bin/python tests/test_smoke.py` (Windows: `.venv\Scripts\python.exe tests/test_smoke.py`) na obecnym stanie. Brak `.venv` → `setup.sh` / `setup.ps1`. Wolno wszystko, co niczego nie zapisuje w repo. Szkice kodu pokazujesz w odpowiedzi, nie w plikach.
 
 `test_smoke.py` resetuje scenariusz w `telemetry.db` do stanu „po wypadku”, dopisuje wpisy do `blackbox.jsonl` i może dodać kopię w `backups/`. Pliki są w `.gitignore`, ale reset zmienia to, co pokazuje otwarty panel. Uprzedź człowieka przed uruchomieniem testu.
 
@@ -67,7 +67,7 @@ Kończysz odpowiedź na propozycji i pytaniu „Zatwierdzasz?”. Zgoda to wyra�
 Wprowadzasz dokładnie to, co zostało zatwierdzone. Gdy w trakcie okaże się, że potrzebny jest kolejny plik, inna sygnatura albo dodatkowa funkcja, zatrzymujesz się i wracasz do kroku 2 z tą różnicą.
 
 Po zmianie:
-1. Uruchom `test_smoke.py` z `.venv` i pokaż wynik.
+1. Uruchom `tests/test_smoke.py` z `.venv` i pokaż wynik.
 2. Wypisz, co zmieniłeś w każdym pliku (po jednym zdaniu na plik).
 3. Gdy zmiana dotyczy struktury kodu, API narzędzi albo formatu danych, zaproponuj (krok 2) poprawkę w ARCHITEKTURA.md.
 4. W jednej linii napisz, czego nie sprawdziłeś.
