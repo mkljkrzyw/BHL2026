@@ -79,22 +79,22 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
   - ilu jest dodatkowych pacjentów;
   - które obwody na których piętrach są włączone.
 - **Skąd:** w rzeczywistości ze sterownika agregatu i czujnika paliwa albo z ręcznego wpisu dyżurnego. Na demo z symulatora.
-- **Przykład:** po przyjęciu rannych szpital bierze 549 kW (było 523 kW, pacjenci dodali 26 kW). Oba agregaty pracują na 69% mocy i palą po 76 l/h.
+- **Przykład:** po przyjęciu rannych szpital bierze średnio 437 kW (było 407 kW, pacjenci dodali 30 kW). O 22:00 w nocy jest to 366 kW: oba agregaty pracują na 46% mocy i palą po 52 l/h.
 
 **Krok 2. Obliczenia** (narzędzia `calc_balance()` i `risk_until_delivery()`). Trzy różne rzeczy:
 
 - **a) Bilans mocy: czy agregaty to w ogóle uciągną?**
   - Suma mocy włączonych obwodów i pacjentów, porównana z bezpiecznym limitem agregatów (80% mocy, [PROCEDURY_SIECIOWE.md §3.1](../data/PROCEDURY_SIECIOWE.md)).
-  - Przykład: 549 kW przy limicie 640 kW, więc moc wystarcza. Problemem w tej scenie jest paliwo, nie moc. Gdyby padł agregat B, limit spadłby do 320 kW i trzeba by natychmiast odciąć ponad 200 kW.
+  - Przykład: 437 kW przy limicie 640 kW, więc moc wystarcza. Problemem w tej scenie jest paliwo, nie moc. Gdyby padł agregat B, limit spadłby do 320 kW i trzeba by odciąć ponad 110 kW. O 7:00, gdy szpital się budzi, obciążenie przekroczyłoby nawet pełną moc agregatu A (400 kW) i zabezpieczenie by go wyłączyło.
 
 - **b) Na ile godzin starczy paliwa?**
   - Każdy agregat ma w karcie katalogowej tabelę spalania: ile litrów na godzinę pali przy 25%, 50%, 75% i 100% obciążenia. Narzędzie odczytuje z niej spalanie dla bieżącego obciążenia (interpolacja między punktami).
   - Nie dzieli jednak po prostu „paliwo ÷ spalanie”. Symuluje kolejne kwadranse i uwzględnia, że w nocy szpital bierze mniej prądu, a rano więcej (prognoza obciążenia w ciągu doby, `forecast.py`).
-  - Przykład: 1300 l starczy na ok. **9,5 h**. Dostawa będzie za 12–16 h, więc paliwa zabraknie.
+  - Przykład: 1300 l starczy na ok. **11,9 h**. Dostawa będzie za 12–16 h, więc paliwa zabraknie.
 
 - **c) Jaka jest szansa, że dotrwamy do dostawy?** (Monte Carlo, `montecarlo.py`)
   - Nie wiemy dokładnie, kiedy przyjedzie cysterna (podano tylko przedział 12–16 h) ani ile naprawdę pali stary agregat w mrozie.
-  - Komputer przelicza scenariusz 10 000 razy, za każdym razem losując czas dostawy z podanego przedziału i spalanie ±7% wokół karty. Wynik to odsetek przeliczeń, w których paliwa starczyło.
+  - Komputer przelicza scenariusz 10 000 razy, za każdym razem losując czas dostawy z podanego przedziału i spalanie w granicach tolerancji karty producenta (do +5%). Wynik to odsetek przeliczeń, w których paliwa starczyło.
   - Przykład: **0%**. W żadnym z 10 000 wariantów nie dotrwamy.
 
 **Krok 3. Plan odciążenia** (narzędzie `propose_shedding()`)
@@ -134,7 +134,7 @@ Poniżej każdy krok na przykładzie sceny z demo: 9. godzina blackoutu, w zbior
 
 ### 4.3 Trzy rodzaje AI (odpowiedź na „to tylko LLM ze skryptami”)
 - **LLM (qwen3:14b):** rozumie chaotyczny komunikat, wybiera narzędzia, tłumaczy plan i cytuje źródła.
-- **Prognoza obciążenia:** profil dobowy szpitala, docelowo model scikit-learn uczony na danych DOE.
+- **Prognoza obciążenia:** profil dobowy szpitali z NREL ComStock 2025 (szpitale w Michigan), docelowo model scikit-learn uczony na tych danych.
 - **Symulacja ryzyka (Monte Carlo):** 10 000 scenariuszy z niepewną dostawą i spalaniem, w wyniku szansa w %.
 
 Dlaczego nie sam skrypt: skrypt nie zrozumie „przyjeżdża 20 rannych, cysterna jutro wieczorem, może później”, nie znajdzie procedury i nie zada lekarzowi właściwego pytania. Dlaczego nie sam LLM: liczyłby z głowy i zmyślał.
@@ -166,7 +166,7 @@ Dlaczego nie sam skrypt: skrypt nie zrozumie „przyjeżdża 20 rannych, cystern
 |---|---|---|
 | 0:00–0:45 | Problem: trzy zdania z 2.1 | Slajd |
 | 0:45–1:15 | Stan wyjściowy: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h | Air + panel obok |
-| 1:15–1:30 | `src/simulator.py wypadek` | Panel: 9,5 h paliwa, szansa dotrwania ok. 0% |
+| 1:15–1:30 | `src/simulator.py wypadek` | Panel: 11,9 h paliwa, szansa dotrwania ok. 0% |
 | 1:30–2:45 | W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?” | Karty narzędzi po kolei, plan z cytatami, checklista, pytanie do lekarza o zabiegi planowe i sterylizację |
 | 2:45–3:30 | „Zrobione.” | Diff `grid_config.yaml`, okno zgody, klik, panel zmienia kolory, szansa rośnie |
 | 3:30–4:00 | Juror przesuwa suwak (np. więcej pacjentów) | Liczby zmieniają się na żywo |
@@ -195,7 +195,7 @@ Każdy pakiet ma właściciela plików. Dwie osoby nie edytują tego samego plik
 | **P2 Dane realne** | `grid_config.yaml`, `README.md` (sekcja danych) | Prawdziwa karta katalogowa agregatu (spalanie 25/50/75/100%), moce urządzeń OIOM i sali operacyjnej, źródła | Brak „DO UZUPEŁNIENIA” w README | — |
 | **P3 Prognoza ML** | `src/forecast.py`, `data/` | Wyciąg profilu szpitala z DOE do `data/hospital_load_profile.csv`, model scikit-learn, błąd prognozy | `load_multiplier()` zwraca prognozę z modelu; błąd zapisany dla Monte Carlo | — |
 | **P4 Monte Carlo + ML** | `src/montecarlo.py` | Dodanie błędu prognozy jako trzeciej niepewności | Test przechodzi, wynik w panelu | P3 |
-| **P5 Panel** | `src/dashboard.py` | Czytelny widok na rzutnik: duże liczby, schemat pięter, histogram Monte Carlo | Wygląda dobrze na 1920×1080 obok Air | — |
+| **P5 Panel** | `src/dashboard.py` | Czytelny widok na rzutnik: duże liczby, schemat pięter, pasek Monte Carlo (p10–p90 na tle okna dostawy) | Wygląda dobrze na 1920×1080 obok Air | — |
 | **P6 Procedury** | `PROCEDURY_SIECIOWE.md` | Dopracowanie procedur (np. zatrucie CO przy agregacie, tankowanie) w formacie `§x.y.` | Agent cytuje właściwe § w demo | — |
 | **P7 Prezentacja** | slajdy, nagranie | 5 slajdów: problem, rozwiązanie, demo, architektura, rozwój; nagranie zapasowe | Wysłane do 11:45 | P1 |
 
@@ -205,7 +205,7 @@ Kolejność, gdy brakuje czasu: P1 → P2 → P5 → P3 → P4 → P6. Jeśli o 
 
 - **Osobny węzeł awaryjny:** mały komputer na własnym UPS, w odseparowanej sieci, poza główną serwerownią. Agent figuruje w rejestrze jako odbiornik „nie odcinać, 0,05 kW”.
 - **Odczyt ze sterowników agregatów i analizatorów po Modbus**, tylko do odczytu.
-- **Optymalizator harmonogramu** (`scipy.optimize.milp`): rotacja obwodów w czasie. Przykład z naszych liczb: po odcięciach dwa agregaty pracują na 32% i palą razem ok. 82 l/h, a jeden na ok. 64% paliłby ok. 72 l/h (wartości orientacyjne z obecnej krzywej spalania).
+- **Optymalizator harmonogramu** (`scipy.optimize.milp`): rotacja obwodów w czasie. Przykład z naszych liczb: po odcięciach dwa agregaty pracują na 32% i palą razem ok. 78 l/h, a jeden na ok. 63% paliłby ok. 67 l/h (krzywa Caterpillar C15).
 - **Termometry lodówek z lekami:** czas do przekroczenia 8°C jako liczba dla lekarza.
 - **Pomiar kosztu energii samego agenta** (`powermetrics`) wobec oszczędności z planu.
 

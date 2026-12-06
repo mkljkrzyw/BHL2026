@@ -51,12 +51,14 @@ ZASADY (bezwzględne):
    potem szukasz procedury (search_procedures), dopiero potem odpowiadasz.
 4. Obwodów z listy „wymaga_decyzji_lekarza” NIE odcinasz. Formułujesz dla lekarza dyżurnego krótkie pytanie.
 5. Odpowiedź: najpierw jedno zdanie sytuacji, potem plan i checklista przełączeń w rozdzielni, potem pytania do lekarza.
+   Jeśli narzędzie zwróciło „przeciazenie_kw” > 0 albo „uwaga” z PRZECIĄŻENIEM, zaczynasz od tego: agregat się
+   wyłączy (teraz albo o godzinie podanej w uwadze), checklista jest pilna, czas pracy na paliwie nie ma wtedy znaczenia.
 6. Rejestr stanu rozdzielni (commit_switching) zmieniasz DOPIERO, gdy operator napisze, że przełączenia wykonał
    („zrobione”, „wykonane”). Nigdy wcześniej.
 7. Odpowiadasz po polsku, krótko, w punktach. Operator działa pod presją czasu."""
 
 TOOL_SPECS = [
-    ("get_status", "Aktualny stan: paliwo, agregaty (obciążenie %, spalanie), pacjenci, obciążenie pięter, czas do końca paliwa.", {}),
+    ("get_status", "Aktualny stan: paliwo, agregaty (obciążenie %, spalanie, przeciążenie), pacjenci, obciążenie pięter, czas do końca paliwa.", {}),
     ("calc_balance", "Bilans mocy i czas pracy na paliwie dla wariantu z odciętymi obwodami.",
      {"off_circuits": {"type": "array", "items": {"type": "string"}, "description": "ID obwodów do odcięcia, np. P0-PRALNIA"}}),
     ("propose_shedding", "Dobór obwodów do odcięcia wg priorytetów, z checklistą do rozdzielni i pytaniami do lekarza.", {}),

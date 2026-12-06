@@ -52,8 +52,10 @@ def run():
         )
         with tools._db() as con:
             con.execute("INSERT INTO telemetry (ts, data) VALUES (?, ?)", (time.time(), json.dumps(st)))
-        print(f"paliwo {st['paliwo_l']:.0f} l | obciążenie {st['obciazenie_calkowite_kw']} kW | "
-              f"zostało {st['czas_do_konca_paliwa_h']} h", file=sys.stderr)
+        print(f"paliwo {st['paliwo_l']:.0f} l | obciążenie teraz {st['obciazenie_teraz_kw']} kW | "
+              f"zostało {st['czas_do_konca_paliwa_h']} h ({st['czas_ogranicza']})", file=sys.stderr)
+        if st["uwaga"]:  # przeciążenie teraz albo za kilka godzin
+            print(f"  ! {st['uwaga']}", file=sys.stderr)
         time.sleep(TICK_S)
 
 
