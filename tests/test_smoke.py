@@ -105,13 +105,30 @@ def test_doctor_consent():
 
 
 def test_overload():
-    """Awaria B przy wypadku: jeden agregat na 137% mocy nie pociągnie szpitala, więc czas paliwa i szansa to 0."""
+    """Awaria B przy wypadku: jeden agregat na 137% mocy nie pociągnie szpitala, więc czas paliwa i szansa to 0.
+    Do tego: krzywa spalania nie jest ucięta na 100%, komunikat PRZECIĄŻENIE i pilny plan odcięć,
+    get_status pokazuje agregaty przy obciążeniu „teraz” (to samo, którym liczy się spalanie)."""
+    gen = tools.load_config()["agregaty"][0]
+    assert tools.burn_rate_l_h(gen, 1.373 * gen["moc_kw"]) > tools.burn_rate_l_h(gen, gen["moc_kw"]), \
+        "krzywa spalania nie może być ucięta na 100%"
+    s = tools.get_status()
+    assert s["obciazenie_teraz_kw"] < s["obciazenie_calkowite_kw"]  # o 22:00 profil dobowy < 1
+    assert abs(sum(g["obciazenie_kw"] for g in s["agregaty"]) - s["obciazenie_teraz_kw"]) < 0.5, \
+        "agregaty w get_status mają pokazywać obciążenie teraz"
+
     simulator.event("awaria_B")
     try:
-        czas = tools.get_status()["czas_do_konca_paliwa_h"]
+        s = tools.get_status()
+        czas = s["czas_do_konca_paliwa_h"]
         szansa = tools.risk_until_delivery()["szansa_dotrwania_pct"]
         assert czas == 0.0 and szansa == 0.0, f"przeciążenie: czas {czas} h, szansa {szansa}% (ma być 0 i 0)"
-        print("OK przeciążenie: awaria B przy wypadku daje 0 h i 0%")
+        assert s["przeciazenie_kw"] > 0 and s["czas_ogranicza"] == "przeciazenie" and "PRZECIĄŻENIE" in s["uwaga"]
+        p = tools.propose_shedding()
+        assert p["przeciazenie_przed_planem_kw"] > 0 and p["uwaga"].startswith("PILNE")
+        b = p["bilans_po_planie"]
+        assert b["nadwyzka_ponad_limit_kw"] == 0 and all(g["obciazenie_pct"] <= 80 for g in b["agregaty"])
+        print(f"OK przeciążenie: awaria B przy wypadku daje 0 h i 0%, brakuje {s['przeciazenie_kw']} kW; "
+              f"po planie PILNE {b['agregaty'][0]['obciazenie_pct']}% agregatu A, {b['czas_do_konca_paliwa_h']} h")
     finally:
         tools.write_scenario(agregat_B_sprawny=1)
 

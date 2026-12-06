@@ -109,44 +109,52 @@ Model może wywołać 7 funkcji. Każda sama czyta `data/grid_config.yaml` i `ru
 | `patient_load_kw(cfg, sc)` | 89 | Pacjenci × kW na pacjenta | — |
 | `total_load_kw(cfg, sc, off, on)` | 95 | Suma kW obwodów ON (minus `off`, plus `on`) + pacjenci | — |
 | `running_generators(cfg, sc)` | 101 | Sprawne agregaty; wyrzuca B, gdy `agregat_B_sprawny = 0` | — |
-| `burn_rate_l_h(gen, kW)` | 108 | Spalanie z krzywej, `np.interp` (l. 112) | — |
-| `generator_state(cfg, sc, kW)` | 115 | Dzieli obciążenie po równo (l. 119), liczy % i l/h każdego agregatu | — |
-| `runtime_hours(cfg, sc, kW, fuel)` | 127 | Symulacja co 15 min z mnożnikiem dobowym (l. 138); kończy się, gdy obciążenie przekroczy moc agregatów (l. 139–140) | `forecast.load_multiplier` |
+| `burn_rate_l_h(gen, kW)` | 108 | Spalanie z krzywej, `np.interp` (l. 122); powyżej 100% przedłuża krzywą nachyleniem ostatniego odcinka (l. 119–121) | — |
+| `capacity_kw(cfg, sc, pct)` | 125 | Moc pracujących agregatów (domyślnie 100%, z `pct=80` limit bezpieczny) | — |
+| `overload_kw(cfg, sc, kW)` | 130 | Ile kW brakuje do 100% mocy pracujących agregatów (0 = brak przeciążenia) | — |
+| `load_at_hour(cfg, sc, kW, godzina)` | 135 | Obciążenie „teraz”: obwody × mnożnik dobowy + pacjenci bez mnożnika | `forecast.load_multiplier` |
+| `generator_state(cfg, sc, kW)` | 141 | Dzieli obciążenie po równo (l. 145), liczy % i l/h każdego agregatu, `przeciazony` | — |
+| `runtime_detail(cfg, sc, kW, fuel)` | 154 | Symulacja co 15 min z mnożnikiem dobowym (l. 174); kończy się, gdy skończy się paliwo albo obciążenie przekroczy moc agregatów (l. 168–169, 175–176). Zwraca czas i `ogranicza` | `load_at_hour` |
+| `runtime_hours(cfg, sc, kW, fuel)` | 186 | Sam czas z `runtime_detail` | — |
+| `_overload_note(kW)` | 191 | Tekst „PRZECIĄŻENIE: … odciąć co najmniej X kW” albo `None` | — |
 | `forecast.load_multiplier(hour)` | `forecast.py` 40 | Mnożnik dla danej godziny | `forecast.hourly_profile` (l. 22) → CSV `data/hospital_load_profile.csv`, a bez niego `_FALLBACK` (l. 17) |
 | `montecarlo.chance_fuel_lasts(...)` | `montecarlo.py` 17 | 10 000 losowań dostawy i spalania | — |
-| `_checklist(obwody, stan)` | 198 | Zamienia obwody na kroki „rozdzielnia, wyłącznik, WYŁĄCZ…” | — |
+| `_checklist(obwody, stan)` | 259 | Zamienia obwody na kroki „rozdzielnia, wyłącznik, WYŁĄCZ…” | — |
 | `log_blackbox(zdarzenie, dane)` | 80 | Dopisuje linię do czarnej skrzynki | zapisuje `runtime/blackbox.jsonl` |
 
 **Narzędzia widoczne dla modelu** i ich drzewo wywołań:
 
 ```
-get_status()                      l.152   „jak jest teraz”
+get_status()                      l.201   „jak jest teraz”
  ├─ load_config() + read_scenario()
- ├─ total_load_kw()  → all_circuits() + patient_load_kw()          → 549,4 kW (BEZ mnożnika dobowego)
- ├─ generator_state(549,4)  → running_generators() + burn_rate_l_h() → 2 × 68,7%, 2 × 75,9 l/h
- └─ runtime_hours(549,4)  → forecast.load_multiplier() co 15 min    → 9,53 h (Z mnożnikiem)
+ ├─ total_load_kw()  → all_circuits() + patient_load_kw()          → 549,4 kW pełny pobór (obciazenie_calkowite_kw)
+ ├─ load_at_hour(549,4, 22:00)  → × mnożnik dobowy 0,90             → 497,1 kW teraz (obciazenie_teraz_kw)
+ ├─ generator_state(497,1)  → running_generators() + burn_rate_l_h() → 2 × 62,1%, 2 × 69,7 l/h (stan teraz)
+ ├─ overload_kw(549,4)  → 0 kW przy dwóch agregatach (moc 800 kW); przy awarii B 149,4 kW → uwaga „PRZECIĄŻENIE”
+ └─ runtime_detail(549,4)  → load_at_hour() co 15 min               → 9,53 h, ogranicza: paliwo
 
-calc_balance(off_circuits)        l.176   „co jeśli odetniemy te obwody”
- ├─ total_load_kw(off=...) → generator_state() → runtime_hours()
- └─ limit 80% z grid_config (l.182–183), nadwyżka ponad limit, czy dotrwamy do 12 h i do 16 h
+calc_balance(off_circuits)        l.233   „co jeśli odetniemy te obwody”
+ ├─ total_load_kw(off=...) → generator_state() (pełny pobór) → runtime_detail()
+ └─ limit 80% z grid_config (l.239), nadwyżka ponad limit, przeciążenie, czy dotrwamy do 12 h i do 16 h
 
-propose_shedding(target_runtime_h)   l.205   „co odciąć”
- ├─ cel = dostawa_max_h = 16 h (l.211), kandydaci = obwody ON z priorytetem > 1 (l.212)
- ├─ kolejność: priorytet 3 przed 2, w nim od najniższej wagi (l.213)
- ├─ pętla (l.223): dla każdego kandydata calc_balance(dotychczasowe + ten)
- │    ├─ agregat spadłby poniżej 30% → pomiń (l.228)
- │    ├─ decyzja_lekarza → także na listę pytań do lekarza (l.230)
- │    └─ stop, gdy obciążenie ≤ 80% i czas ≥ 16 h (ok(), l.218)
+propose_shedding(target_runtime_h)   l.266   „co odciąć”
+ ├─ cel = dostawa_max_h = 16 h (l.272), kandydaci = obwody ON z priorytetem > 1 (l.273)
+ ├─ kolejność: priorytet 3 przed 2, w nim od najniższej wagi (l.274)
+ ├─ pętla (l.284): dla każdego kandydata calc_balance(dotychczasowe + ten)
+ │    ├─ agregat spadłby poniżej 30% → pomiń (l.289)
+ │    ├─ decyzja_lekarza → także na listę pytań do lekarza (l.291)
+ │    └─ stop, gdy obciążenie ≤ 80% i czas ≥ 16 h (ok(), l.279)
+ ├─ przeciążenie przed planem → uwaga zaczyna się od „PILNE” (l.297–304)
  └─ wynik: odciac_bez_zgody_lekarza, wymaga_decyzji_lekarza, checklista_rozdzielnia (_checklist), bilans_po_planie
 
-risk_until_delivery(off_circuits) l.276   „jaka szansa”
- ├─ total_load_kw(off=...) → runtime_hours()                        → np. 12,67 h
+risk_until_delivery(off_circuits) l.349   „jaka szansa”
+ ├─ total_load_kw(off=...) → runtime_detail()                       → np. 12,67 h
  └─ montecarlo.chance_fuel_lasts(12,67, 12, 16)                     → 20,5%
 
-propose_restore(fuel_added_l)     l.252   „co załączyć po dostawie”
+propose_restore(fuel_added_l)     l.325   „co załączyć po dostawie”
  └─ obwody OFF od priorytetu 2, od największej wagi; dokłada, dopóki obciążenie ≤ 80% i paliwo starcza na 16 h
 
-search_procedures(query)          l.286   „co mówi procedura”
+search_procedures(query)          l.361   „co mówi procedura”
  └─ szuka słów (pierwsze 5 liter) w linijkach „§x.y.” w data/PROCEDURY_SIECIOWE.md
 
 commit_switching(...)             agent.py l.170   jedyne narzędzie, które coś zapisuje (zob. 2.5)
@@ -273,13 +281,17 @@ Oczekiwane: `obwody ON: 523 kW | pacjenci: 26.4 kW | razem: 549.4 kW`.
 
 ## 5. Krok 2: spalanie 75,9 l/h na agregat
 
-**Kod** (`src/tools.py` l. 108–112 i 119):
+**Kod** (`src/tools.py` l. 108–122 i 145):
 
 ```python
 def burn_rate_l_h(gen, load_kw):
     pts = sorted((float(k), float(v)) for k, v in gen["spalanie_l_h"].items())
+    xs, ys = [p for p, _ in pts], [v for _, v in pts]
     pct = 100.0 * load_kw / gen["moc_kw"]
-    return float(np.interp(pct, [p for p, _ in pts], [v for _, v in pts]))
+    if pct > xs[-1] and len(xs) > 1:                      # powyżej 100%: przedłużamy ostatni odcinek
+        slope = (ys[-1] - ys[-2]) / (xs[-1] - xs[-2])
+        return ys[-1] + slope * (pct - xs[-1])
+    return float(np.interp(pct, xs, ys))
 
 share = load_kw / len(gens)  # równy podział obciążenia między pracujące agregaty
 ```
@@ -289,12 +301,14 @@ share = load_kw / len(gens)  # równy podział obciążenia między pracujące a
 - 68,7% leży między punktami 50% (58 l/h) i 75% (82 l/h) krzywej, więc interpolujemy liniowo: 58 + (68,675 − 50) / 25 × (82 − 58) = 58 + 0,747 × 24 = **75,9 l/h**.
 - Oba agregaty razem: **151,9 l/h**.
 
-`np.interp` poza zakresem bierze wartość brzegową: poniżej 25% liczy jak dla 25%, a powyżej 100% jak dla 100%. To drugie zaniżałoby spalanie przy przeciążeniu (awaria agregatu B przy wypadku daje 137%), ale do tego nie dochodzi: `runtime_hours` kończy czas pracy, gdy obciążenie przekroczy moc agregatów (sekcja 6).
+Poniżej 25% liczymy jak dla 25% (ostrożnie). Powyżej 100% krzywa jest przedłużana nachyleniem ostatniego odcinka (+26 l/h na 25%), a nie ucinana na 108 l/h jak przy samym `np.interp`. Ucięta krzywa zaniżała spalanie przeciążonego agregatu (awaria B przy wypadku daje 137%). Sama praca powyżej 100% i tak nie jest możliwa: `runtime_detail` kończy wtedy czas pracy (sekcja 6).
+
+Te 68,7% to obciążenie przy **pełnym** poborze obwodów (`calc_balance`). `get_status()` pokazuje agregaty w stanie **teraz**, z profilem dobowym: o 22:00 to 497,1 kW, czyli 62,1% i 69,7 l/h na agregat. Tak samo liczy się spalanie w `runtime_detail` i w `simulator.py run`.
 
 **Sprawdź:**
 
 ```bash
-.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools; print(tools.get_status()['agregaty']); print('ręcznie:', round(58 + (68.675-50)/25*24, 1), 'l/h')"
+.venv/bin/python -c "import sys; sys.path.insert(0, '/tmp/wyspa-kopia/src'); import tools; print(tools.calc_balance()['agregaty']); print('ręcznie:', round(58 + (68.675-50)/25*24, 1), 'l/h')"
 ```
 
 Oczekiwane: dwa agregaty po `obciazenie_pct: 68.7, spalanie_l_h: 75.9` i `ręcznie: 75.9 l/h`.
@@ -303,17 +317,22 @@ Oczekiwane: dwa agregaty po `obciazenie_pct: 68.7, spalanie_l_h: 75.9` i `ręczn
 
 „Na płasko” wychodzi 1300 l / 151,9 l/h = **8,56 h**. Narzędzie podaje jednak **9,53 h**, bo symuluje kolejne kwadranse i mnoży obciążenie obwodów przez profil dobowy. W nocy szpital bierze mniej prądu, więc agregaty palą mniej.
 
-**Kod** (`src/tools.py` l. 127–147 i `src/forecast.py` l. 17 i 40):
+**Kod** (`src/tools.py` l. 135–138, 154–183 i `src/forecast.py` l. 17 i 40):
 
 ```python
-capacity = sum(g["moc_kw"] for g in gens)               # łączna moc pracujących agregatów
+def load_at_hour(cfg, sc, load_kw, hour):                # obwody × mnożnik, pacjenci BEZ mnożnika
+    patients = patient_load_kw(cfg, sc)
+    return (load_kw - patients) * forecast.load_multiplier(hour) + patients
+
+cap = capacity_kw(cfg, sc)                              # łączna moc pracujących agregatów
+if load_kw > cap: return {"czas_h": 0.0, "ogranicza": "przeciazenie"}   # przeciążenie od razu (#16)
 t, step, hour = 0.0, 0.25, sc["godzina_doby"]          # start 22:00, krok 15 min
-while fuel > 0 and t < 24 * 14:
-    load = base * forecast.load_multiplier(hour) + patients   # pacjenci BEZ mnożnika
-    if load > capacity: return round(t, 2)             # ponad 100% mocy agregatów: wyłączą się (#16)
+while t < 24 * 14:
+    load = load_at_hour(cfg, sc, load_kw, hour)
+    if load > cap: return {"czas_h": round(t, 2), "ogranicza": "przeciazenie"}  # rano obciążenie rośnie
     burn = sum(g["spalanie_l_h"] for g in generator_state(cfg, sc, load)) * step
     if burn >= fuel:
-        return round(t + step * fuel / burn, 2)        # ostatni, niepełny kwadrans
+        return {"czas_h": round(t + step * fuel / burn, 2), "ogranicza": "paliwo"}  # ostatni kwadrans
     fuel -= burn; t += step; hour = (hour + step) % 24
 
 _FALLBACK = [0.86, 0.84, 0.83, 0.83, 0.84, 0.88, 0.95, 1.04, 1.10, ...]   # godz. 0, 1, 2, ...
@@ -337,7 +356,7 @@ def load_multiplier(hour): return hourly_profile()[int(hour) % 24]
 
 O 7:00 zostaje 82,4 l, a spalanie wynosi 156,8 l/h. Paliwo kończy się po 9 h + ok. 0,53 h, czyli **9,53 h**.
 
-**Uwaga:** `get_status()` pokazuje obciążenie **bez** mnożnika (549,4 kW), a czas pracy liczy **z** mnożnikiem (497,1 kW o 22:00). Dlatego panel i liczby w kodzie wyglądają na niespójne.
+**Uwaga:** `get_status()` podaje oba obciążenia: `obciazenie_calkowite_kw` = 549,4 kW (pełny pobór, na nim liczymy limity i przeciążenie) i `obciazenie_teraz_kw` = 497,1 kW (z mnożnikiem o 22:00, na nim liczy się spalanie). `agregaty[]` w `get_status()` są w stanie „teraz”, więc zgadzają się z pierwszym wierszem tabeli. Panel pokazuje w karcie paliwa „teraz 497 kW z 800 kW mocy agregatów”.
 
 **Sprawdź** (wypisuje tabelę powyżej):
 

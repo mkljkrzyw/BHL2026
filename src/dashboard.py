@@ -240,6 +240,8 @@ def sekcja_alarm(s: dict, cfg: dict) -> None:
     limit_pct = cfg["szpital"]["bezpieczne_obciazenie_agregatu_pct"]
     pracujace = {g["id"]: g for g in s["agregaty"]}
     komunikaty = []
+    if s.get("uwaga"):  # tools.get_status(): przeciążenie agregatów, ile kW trzeba odciąć [§3.1, §3.3]
+        komunikaty.append(str(s["uwaga"]))
     if s.get("alarm"):  # to pole może dodać osoba od agenta; dopóki go nie ma, nic nie pokazujemy
         komunikaty.append(str(s["alarm"]))
     for g in cfg["agregaty"]:
@@ -262,6 +264,14 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
     napelnienie = max(0, min(100, round(100 * s["paliwo_l"] / zbiornik_l)))
     kolor_paliwa = CZERWONY if godziny < dostawa_min else ZOLTY if godziny < dostawa_max else ZIELONY
     kolor_godzin = CZERWONY if godziny < dostawa_max else "inherit"  # nie dotrwamy do najpóźniejszej dostawy
+    # Czas pracy kończy paliwo albo przeciążenie agregatów (tools.runtime_detail). Przy przeciążeniu mówimy to wprost.
+    ogranicza = s.get("czas_ogranicza", "paliwo")
+    podpis_czasu = "paliwa starczy na" if ogranicza == "paliwo" else "zasilania starczy na"
+    powod = {"przeciazenie": "przeciążenie agregatów", "brak_agregatow": "żaden agregat nie pracuje"}.get(ogranicza)
+    powod_html = f'<div class="wx-maly" style="color:{CZERWONY}; font-weight:600;">ogranicza: {powod}</div>' if powod else ""
+    obciazenie_html = (f'<div class="wx-maly" title="pełny pobór {s["obciazenie_calkowite_kw"]:.0f} kW, przemnożony '
+                       f'przez profil dobowy">teraz {s["obciazenie_teraz_kw"]:.0f} kW z {s["moc_agregatow_kw"]:.0f} kW '
+                       f'mocy agregatów</div>')
 
     szansa = risk["szansa_dotrwania_pct"]
     # Kółko z samego CSS (st.html wycina SVG): conic-gradient maluje łuk do `szansa`%, środek zasłania mniejsze koło.
@@ -273,9 +283,11 @@ def sekcja_liczby(s: dict, risk: dict, cfg: dict) -> None:
                 position:relative; overflow:hidden; flex-shrink:0;">
       <div style="position:absolute; bottom:0; left:0; right:0; height:{napelnienie}%; background:{kolor_paliwa};"></div>
     </div>
-    <div><div class="wx-maly">paliwa starczy na</div>
+    <div><div class="wx-maly">{podpis_czasu}</div>
       <div style="font-size:34px; font-weight:700; color:{kolor_godzin};">{h(godziny)} h</div>
-      <div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div></div>
+      {powod_html}
+      <div class="wx-maly">{s["paliwo_l"]:.0f} l w zbiorniku ({napelnienie}%)</div>
+      {obciazenie_html}</div>
   </div>
   <div class="wx-karta" style="display:flex; gap:14px; align-items:center;">
     <div style="position:relative; width:84px; height:84px; flex-shrink:0;">
@@ -450,7 +462,9 @@ def sekcja_plan(plan: dict, risk: dict, risk_po: dict, bilans_po: dict, cfg: dic
     dodatkowe = {"czas_pracy_h": "czas pracy po planie [h]", "szansa_dotrwania_pct": "szansa po planie [%]",
                  "nadwyzka_mocy_kw": "nadwyżka mocy [kW]"}
     uwagi += [f"{podpis}: {plan[pole]}" for pole, podpis in dodatkowe.items() if plan.get(pole) is not None]
-    uwagi_html = "".join(f'<div class="wx-maly" style="margin-top:6px;">ⓘ {u}</div>' for u in uwagi)
+    uwagi_html = "".join(
+        f'<div class="wx-maly" style="margin-top:6px;{f" color:{CZERWONY}; font-weight:600;" if u.startswith("PILNE") else ""}">ⓘ {u}</div>'
+        for u in uwagi)
 
     st.html(f'''<div class="wx wx-karta">
   <div class="wx-wiersz"><span class="wx-tytul">📋 Plan odciążenia</span>
