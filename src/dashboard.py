@@ -63,7 +63,7 @@ CSS = f"""<style>
 .wx-wiersz {{ display: flex; justify-content: space-between; align-items: center; gap: 4px 12px; flex-wrap: wrap; }}
 .wx-legenda {{ display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; }}
 .wx-liczby {{ display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; }}
-.wx-status {{ font-weight: 700; min-width: 260px; text-align: right; }}
+.wx-budzet {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }}
 .wx-klocki {{ flex: 1; display: flex; gap: 6px; min-width: 0; }}
 .wx-klocek {{ flex-grow: var(--kw); flex-basis: 0; min-width: 56px; border-radius: 7px; padding: 6px 8px; overflow: hidden;
               white-space: nowrap; position: relative; border: 1px solid; }}
@@ -90,7 +90,6 @@ CSS = f"""<style>
 @container (max-width: 760px) {{
   .wx-liczby {{ grid-template-columns: 1fr 1fr; }}
   .wx-liczby > :first-child {{ grid-column: 1 / -1; }}       /* zbiornik na całą szerokość, pod nim dwie karty */
-  .wx-status {{ min-width: 0; }}
   .wx-klocki {{ flex-wrap: wrap; }}
   .wx-klocek {{ flex: 1 1 110px; }}                          /* klocki zawijają się, nazwy zostają czytelne */
   .wx-klocek b, .wx-opis {{ white-space: normal; display: -webkit-box; -webkit-line-clamp: 2;
@@ -98,7 +97,7 @@ CSS = f"""<style>
 }}
 @container (max-width: 480px) {{
   .wx-liczby {{ grid-template-columns: 1fr; }}
-  .wx-status {{ flex-basis: 100%; text-align: left; }}       /* stan budżetu w drugiej linijce */
+  .wx-budzet {{ grid-template-columns: 1fr; }}                /* kafelki budżetu mocy jeden pod drugim */
   .wx-tytul-panelu {{ font-size: 22px !important; }}
 }}
 </style>"""
@@ -429,7 +428,7 @@ def sekcja_budzet(budzet: dict) -> None:
     _rysuj(f'''<div class="wx wx-karta">
   <div class="wx-wiersz"><span class="wx-tytul">🔋 Budżet mocy</span>
     <span class="wx-maly">szczyt doby{f", kreska: limit {limit_pct}% [PROCEDURY_SIECIOWE.md §3.1]" if moc > 0 else ""}</span></div>
-  <div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; margin:12px 0;">{kafelki}</div>
+  <div class="wx-budzet">{kafelki}</div>
   <div class="wx-maly" style="padding-top:8px; border-top:1px solid rgba(128,128,128,0.2);">
     po poziomie „tylko życie” zostaje zapasu <b>{budzet["zapas_po_poziomie_1_kw"]:.0f} kW</b>:
     zmieścimy jeszcze sal operacyjnych: <b>{budzet["zmiescimy_sale"]}</b></div>
