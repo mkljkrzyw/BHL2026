@@ -1,0 +1,18 @@
+# Stan bazowy scenariusza: do niego wraca symulator (`simulator.py reset`) i nowy czat agenta.
+# Zmień liczby tutaj, jeśli demo ma zaczynać od innego stanu. Dozwolone klucze: te poniżej.
+stan_bazowy:
+  godzina_blackoutu: 9.0
+  godzina_doby: 22.0
+  paliwo_l: 1300.0
+  pacjenci_OIOM: 0        # DODATKOWI pacjenci ponad obciążenie bazowe obwodów
+  pacjenci_SOR: 0
+  sale_blok: 0
+  agregat_B_sprawny: 1
+  dostawa_min_h: 12.0
+  dostawa_max_h: 16.0
+
+# Które z kluczy wracają do stanu bazowego przy KAŻDYM nowym czacie agenta w IDE.
+# Domyślnie tylko pacjenci: liczby w czacie się dodają, więc nowy czat zaczyna od tej samej bazy.
+# Dopisz np. paliwo_l, jeśli nowy czat ma też przywracać paliwo (uwaga: skasuje to zdarzenie awaria_B,
+# jeśli dopiszesz agregat_B_sprawny).
+nowy_czat_przywraca: [pacjenci_OIOM, pacjenci_SOR, sale_blok]
