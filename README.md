@@ -114,7 +114,7 @@ Szpital jest fikcyjny, ale każda liczba jednostkowa pochodzi z publicznego źr�
 
 ### 3. Dane syntetyczne: scenariusz i symulator
 
-To założenia, nie pomiary: godzina blackoutu, stan paliwa, liczba dodatkowych pacjentów, przedział dostawy paliwa, pojemność zbiornika, limit 80% mocy agregatu, liczba urządzeń i powierzchnie oddziałów (szpital powiatowy ok. 25 000 m²), priorytety i wagi obwodów. Są w `src/tools.py` (`DEFAULT_SCENARIO`), `src/simulator.py` i `data/grid_config.yaml`, opisane tam jako założenia. W trakcie pracy symulator zapisuje stan w `runtime/telemetry.db` (SQLite, tabela `scenario` z parami klucz–wartość i tabela `telemetry` z odczytami). W prawdziwym szpitalu te wartości podają czujniki albo dyżurny. Każdy szpital wpisuje własne.
+To założenia, nie pomiary: godzina blackoutu, stan paliwa, liczba dodatkowych pacjentów, przedział dostawy paliwa, pojemność zbiornika, limit 80% mocy agregatu, liczba urządzeń i powierzchnie oddziałów (szpital powiatowy ok. 25 000 m²), priorytety i wagi obwodów. Stan startowy jest w [`data/stan_bazowy.yaml`](data/stan_bazowy.yaml): wraca do niego `simulator.py reset`, a każdy nowy czat agenta przywraca z niego liczbę pacjentów. Pozostałe założenia są w `src/simulator.py` i `data/grid_config.yaml`, opisane tam jako założenia; `src/tools.py` (`DEFAULT_SCENARIO`) trzyma wartości domyślne i listę dozwolonych kluczy. W trakcie pracy symulator zapisuje stan w `runtime/telemetry.db` (SQLite, tabela `scenario` z parami klucz–wartość i tabela `telemetry` z odczytami). W prawdziwym szpitalu te wartości podają czujniki albo dyżurny. Każdy szpital wpisuje własne.
 
 ### 4. Procedury
 
@@ -133,7 +133,7 @@ Model językowy nie liczy. Wybiera jedno z tych narzędzi (`src/tools.py`), a wy
 | `propose_restore` | Po dostawie paliwa: które obwody można z powrotem załączyć |
 | `search_procedures` | Szuka paragrafu w procedurach i zwraca numer § z treścią |
 | `commit_switching` | Zapisuje w rejestrze rozdzielni przełączenia, które dyżurny już wykonał. Wymaga zgody w IDE |
-| `set_patients` | Zapisuje liczbę poszkodowanych podaną przez dyżurnego (OIOM, SOR, sale operacyjne) |
+| `set_patients` | Zapisuje liczbę poszkodowanych podaną przez dyżurnego (OIOM, SOR, sale operacyjne). Domyślnie dolicza ich do obecnych („przyjechało jeszcze 5”); słowa „łącznie”, „razem”, „jednak”, „od zera” ustawiają liczbę od nowa. O trybie decyduje kod ze zdania dyżurnego, nie model, i kod też liczy sumę |
 
 Pełne API i formaty wyników: [ARCHITEKTURA.md](docs/ARCHITEKTURA.md).
 
@@ -180,7 +180,7 @@ Kroki skryptu:
 1. Tworzy `.venv` z Pythonem 3.12. Jeśli `.venv` już istnieje, zostaje.
 2. Instaluje pakiety z `requirements.txt` (pierwszy raz kilka minut, potem sekundy).
 3. Sprawdza, czy pakiety się importują (`Pakiety OK`).
-4. Z `-Test`: uruchamia `tests/test_smoke.py`. Oczekiwany wynik: 18 linii zaczynających się od `OK`, ostatnia to `OK ACP stdio…`. Test resetuje scenariusz w `telemetry.db` do stanu „po wypadku”.
+4. Z `-Test`: uruchamia `tests/test_smoke.py`. Oczekiwany wynik: 20 linii zaczynających się od `OK`, ostatnia to `OK ACP stdio…`. Test resetuje scenariusz w `telemetry.db` do stanu „po wypadku”.
 5. Ostrzega, jeśli nie ma Ollamy.
 6. Wypisuje gotowy wpis do `acp.json` z Twoimi ścieżkami.
 
@@ -225,7 +225,7 @@ Podłączenie do JetBrains IDE: wpis wypisany przez skrypt wklej do `~/.jetbrain
 
 ## Scenariusz demo
 
-1. `src/simulator.py reset`: 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h.
+1. `src/simulator.py reset`: stan z `data/stan_bazowy.yaml`, czyli 9. godzina blackoutu, 1300 l paliwa, dostawa za 12–16 h.
 2. `src/simulator.py wypadek`: wypadek masowy, 4 pacjentów na OIOM, 14 na SOR, 2 sale operacyjne.
 3. W Air: „Wypadek masowy, przyjmujemy 20 osób. Co odcinamy?”. Agent liczy: paliwa na ok. 11,8 h, szansa dotrwania do dostawy bliska zera. Proponuje odciąć 7 obwodów priorytetu 3 (pralnia, klimatyzacja korytarzy, windy, kuchnia, rezonans) z checklistą, a o zabiegi planowe i dializę pyta lekarza. Po całym planie paliwa starcza na ok. 16,6 h, szansa ok. 99%.
 4. „Zrobione.” → diff `grid_config.yaml` i okno zgody w IDE → zapis, kopia zapasowa, wpis w czarnej skrzynce. Panel obok zmienia kolory.
@@ -247,9 +247,11 @@ Pełna tabela oczekiwanych liczb: [ARCHITEKTURA.md §7](docs/ARCHITEKTURA.md#7-u
 | `src/dashboard.py` | Panel na żywo z suwakami „co jeśli” |
 | `tests/test_smoke.py` | Test bez Ollamy i IDE |
 | `data/grid_config.yaml` | Rejestr obwodów po piętrach, priorytety, agregaty, moc na pacjenta (ze źródłami) |
+| `data/stan_bazowy.yaml` | Stan startowy scenariusza: paliwo, godzina, pacjenci, okno dostawy. Wraca do niego `reset` i nowy czat |
 | `data/hospital_load_profile.csv` | Profil dobowy obciążenia szpitala (NREL ComStock), czyta go `forecast.py` |
 | `scripts/pobierz_profil_szpitala.py` | Pobiera dane NREL i odtwarza `hospital_load_profile.csv` |
 | `data/PROCEDURY_SIECIOWE.md` | Procedury z numerami §, cytowane przez agenta |
+| `.devcontainer/` | Kontener (GitHub Codespaces, VS Code): instaluje pakiety i sam uruchamia panel na porcie 8501 |
 | `runtime/` | Generowane w trakcie pracy, poza gitem: `telemetry.db` (scenariusz), `blackbox.jsonl` (czarna skrzynka), `backups/` (kopie rejestru) |
 | `docs/` | Pomysł i decyzje (`PROJEKT.md`), budowa kodu (`ARCHITEKTURA.md`), weryfikacja (`DO_ZROBIENIA.md`, `weryfikacja/`), źródła (`research/`) |
 
