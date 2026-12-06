@@ -10,6 +10,7 @@ import re
 import shutil
 import sqlite3
 import time
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 
@@ -84,13 +85,35 @@ def _db() -> sqlite3.Connection:
     return con
 
 
+# Scenariusz jednej sesji panelu na hostingu (każdy użytkownik ma własny). None = wspólna baza telemetry.db,
+# jak lokalnie obok Air. Ustawia go tylko dashboard.py w trybie hostingu; agent, symulator i testy używają bazy.
+_SCENARIUSZ_SESJI: ContextVar[dict | None] = ContextVar("scenariusz_sesji", default=None)
+
+
+def ustaw_scenariusz_sesji(sc: dict | None) -> None:
+    """Od teraz read_scenario/write_scenario w tym wątku działają na słowniku `sc` (nie kopiują go), a nie na bazie."""
+    _SCENARIUSZ_SESJI.set(sc)
+
+
+def zwolnij_scenariusz_sesji() -> None:
+    """Powrót do wspólnej bazy telemetry.db."""
+    _SCENARIUSZ_SESJI.set(None)
+
+
 def read_scenario() -> dict:
+    sesja = _SCENARIUSZ_SESJI.get()
+    if sesja is not None:
+        return {**DEFAULT_SCENARIO, **sesja}
     with _db() as con:
         rows = dict(con.execute("SELECT key, value FROM scenario").fetchall())
     return {**DEFAULT_SCENARIO, **rows}
 
 
 def write_scenario(**values) -> dict:
+    sesja = _SCENARIUSZ_SESJI.get()
+    if sesja is not None:
+        sesja.update({k: float(v) for k, v in values.items()})  # jak baza: wartości jako liczby rzeczywiste
+        return read_scenario()
     with _db() as con:
         for k, v in values.items():
             con.execute("INSERT OR REPLACE INTO scenario (key, value) VALUES (?, ?)", (k, float(v)))
