@@ -132,9 +132,12 @@ def runtime_hours(cfg: dict, sc: dict, load_kw: float, fuel_l: float | None = No
         return 0.0
     patients = patient_load_kw(cfg, sc)
     base = load_kw - patients
+    capacity = sum(g["moc_kw"] for g in gens)
     t, step, hour = 0.0, 0.25, sc["godzina_doby"]
     while fuel > 0 and t < 24 * 14:
         load = base * forecast.load_multiplier(hour) + patients
+        if load > capacity:
+            return round(t, 2)  # przeciążenie ponad 100%: zabezpieczenia wyłączą agregaty
         burn = sum(g["spalanie_l_h"] for g in generator_state(cfg, sc, load)) * step
         if burn >= fuel:
             return round(t + step * fuel / burn, 2)

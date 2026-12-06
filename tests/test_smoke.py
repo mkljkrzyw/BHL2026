@@ -104,6 +104,18 @@ def test_doctor_consent():
         shutil.move(backup, tools.CONFIG)
 
 
+def test_overload():
+    """Awaria B przy wypadku: jeden agregat na 137% mocy nie pociągnie szpitala, więc czas paliwa i szansa to 0."""
+    simulator.event("awaria_B")
+    try:
+        czas = tools.get_status()["czas_do_konca_paliwa_h"]
+        szansa = tools.risk_until_delivery()["szansa_dotrwania_pct"]
+        assert czas == 0.0 and szansa == 0.0, f"przeciążenie: czas {czas} h, szansa {szansa}% (ma być 0 i 0)"
+        print("OK przeciążenie: awaria B przy wypadku daje 0 h i 0%")
+    finally:
+        tools.write_scenario(agregat_B_sprawny=1)
+
+
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
@@ -121,6 +133,7 @@ if __name__ == "__main__":
     simulator.reset()
     simulator.event("wypadek")
     print("czas do końca paliwa:", tools.get_status()["czas_do_konca_paliwa_h"], "h")
+    test_overload()
     test_agent_flow()
     test_doctor_consent()
     test_stdio_handshake()

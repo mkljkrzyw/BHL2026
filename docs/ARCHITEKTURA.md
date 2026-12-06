@@ -141,6 +141,7 @@ Funkcje pomocnicze (nie są narzędziami modelu): `load_config`, `all_circuits`,
 - Obciążenie dzielone równo między pracujące agregaty.
 - Spalanie agregatu = interpolacja liniowa krzywej `spalanie_l_h` po % obciążenia. Poniżej 25% przyjmujemy wartość dla 25% (ostrożnie).
 - `runtime_hours` symuluje krokami po 15 min. Obciążenie bazowe jest mnożone przez `forecast.load_multiplier(godzina)`, a pacjenci są dodawani bez mnożnika.
+- Przeciążenie: agregat nie da więcej niż 100% `moc_kw`. Gdy w którymś kwadransie obciążenie przekroczy łączną moc pracujących agregatów, `runtime_hours` kończy czas pracy w tym miejscu (zabezpieczenia wyłączą agregaty). Dlatego wypadek + awaria B daje 0 h i 0% szansy, a nie liczby lepsze niż przed awarią (#16). `obciazenie_pct` powyżej 100 nadal jest zwracane jako zapotrzebowanie, którego agregaty nie pokryją.
 - `propose_shedding` to dobór zachłanny: obwody `ON` z priorytetem 2–3, posortowane po `(-priorytet, waga)`. Dodaje kolejne, aż obciążenie ≤ limit i czas ≥ cel. Pomija obwody, po których odcięciu agregat spadłby poniżej minimum. Obwody z `decyzja_lekarza` trafiają do osobnej listy i **nie** do checklisty.
 
 ## 5. `agent.py` — ACP i pętla modelu
