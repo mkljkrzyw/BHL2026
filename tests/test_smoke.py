@@ -147,6 +147,38 @@ def test_overload():
         tools.write_scenario(agregat_B_sprawny=1, godzina_doby=22)
 
 
+def test_tool_whitelist():
+    """Model woła tylko narzędzia z listy: funkcja spoza niej (apply_state_change omija okno zgody) się nie wykonuje.
+    Model nie widzi też argumentów `reason` i `target_runtime_h`: powód i cel dobiera kod."""
+    props = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in agent.OLLAMA_TOOLS}
+    assert "reason" not in props["commit_switching"] and "target_runtime_h" not in props["propose_shedding"]
+    backup = tools.CONFIG.with_name("grid_config.yaml.testbak")
+    shutil.copy2(tools.CONFIG, backup)
+    try:
+        before = tools.CONFIG.read_text(encoding="utf-8")
+        _, _, new = tools.build_state_change(["P0-PRALNIA"], "OFF")
+        for name, args in (("apply_state_change", {"new_text": new, "reason": "x", "circuit_ids": ["P0-PRALNIA"], "state": "OFF"}),
+                           ("nieistniejace_narzedzie", {})):
+            script = [{"content": "", "tool_calls": [{"name": name, "arguments": args}]}, {"content": "ok", "tool_calls": []}]
+
+            async def llm(messages, script=script):
+                return script.pop(0)
+            agent.llm_chat = llm
+            a, conn = agent.WyspaAgent(), FakeConn()
+            a.on_connect(conn)
+
+            async def go():
+                sid = (await a.new_session(cwd=str(BASE))).session_id
+                await a.prompt(sid, [agent.text("Odetnij pralnię.")])
+            asyncio.run(go())
+            done = [u for u in conn.updates if getattr(u, "session_update", "") == "tool_call_update"]
+            assert done and done[0].status == "failed", f"{name}: ma być błąd, jest {done[0].status if done else 'brak'}"
+            assert tools.CONFIG.read_text(encoding="utf-8") == before, f"{name}: rejestr się zmienił"
+        print("OK lista narzędzi: spoza listy błąd bez zapisu; model nie widzi reason ani target_runtime_h")
+    finally:
+        shutil.move(backup, tools.CONFIG)
+
+
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
@@ -167,4 +199,5 @@ if __name__ == "__main__":
     test_overload()
     test_agent_flow()
     test_doctor_consent()
+    test_tool_whitelist()
     test_stdio_handshake()
