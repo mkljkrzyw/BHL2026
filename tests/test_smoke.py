@@ -66,7 +66,7 @@ def test_agent_flow():
     shutil.copy2(tools.CONFIG, backup)
     try:
         agent.llm_chat = scripted_llm
-        a, conn = agent.WyspaAgent(), FakeConn()
+        a, conn = agent.BlackoutPilotAgent(), FakeConn()
         a.on_connect(conn)
 
         async def go():
@@ -109,7 +109,7 @@ def _tury(script, *wiadomosci, wnioski=None):
         return o
     llm_wnioski.wywolania, llm_wnioski.kiedy = [], []
     agent.llm_wnioski = llm_wnioski
-    a, conn = agent.WyspaAgent(), FakeConn()
+    a, conn = agent.BlackoutPilotAgent(), FakeConn()
     a.on_connect(conn)
     llm_wnioski.conn = conn
 
@@ -176,7 +176,7 @@ def test_doctor_consent():
             async def llm(messages, script=script):
                 return script.pop(0)
             agent.llm_chat = llm
-            a, conn = agent.WyspaAgent(), FakeConn(pick)
+            a, conn = agent.BlackoutPilotAgent(), FakeConn(pick)
             a.on_connect(conn)
 
             async def go():
@@ -252,7 +252,7 @@ def test_tool_whitelist():
             async def llm(messages, script=script):
                 return script.pop(0)
             agent.llm_chat = llm
-            a, conn = agent.WyspaAgent(), FakeConn()
+            a, conn = agent.BlackoutPilotAgent(), FakeConn()
             a.on_connect(conn)
 
             async def go():
@@ -579,7 +579,7 @@ def test_new_session_resets_patients():
     plik0 = tools.BASELINE_FILE
 
     async def nowa(zeruj):
-        a = agent.WyspaAgent(zeruj_pacjentow=zeruj)
+        a = agent.BlackoutPilotAgent(zeruj_pacjentow=zeruj)
         a.on_connect(FakeConn())
         await a.new_session(cwd=str(BASE))
     pac = lambda: tuple(tools.read_scenario()[k] for k in ("pacjenci_OIOM", "pacjenci_SOR", "sale_blok"))
@@ -639,7 +639,7 @@ def test_stdio_handshake():
     line = p.stdout.readline()
     p.kill()
     resp = json.loads(line)
-    assert resp["result"]["agentInfo"]["name"] == "wyspa-energetyczna", resp
+    assert resp["result"]["agentInfo"]["name"] == "blackout-pilot", resp
     print("OK ACP stdio: initialize ->", resp["result"]["agentInfo"]["title"])
 
 

@@ -1,4 +1,4 @@
-"""Wyspa Energetyczna — agent ACP (stdio) dla JetBrains IDE (wtyczka Air).
+"""Blackout Pilot — agent ACP (stdio) dla JetBrains IDE (wtyczka Air).
 
 Pętla: wiadomość operatora → lokalny model (Ollama) wybiera narzędzia z tools.py → wyniki wracają do
 modelu → odpowiedź z cytatami źródeł. Każde wywołanie narzędzia widać w IDE jako osobną kartę.
@@ -37,9 +37,9 @@ from acp.schema import (
 import tools
 
 logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="[agent] %(message)s")
-log = logging.getLogger("wyspa")
+log = logging.getLogger("blackout-pilot")
 
-MODEL = os.environ.get("WYSPA_MODEL", "qwen3:14b")
+MODEL = os.environ.get("BLACKOUT_PILOT_MODEL", "qwen3:14b")
 MAX_STEPS = 8
 
 SYSTEM_PROMPT = """Jesteś asystentem inżyniera działu technicznego szpitala (kierownika utrzymania ruchu albo automatyka BMS).
@@ -359,7 +359,7 @@ def short_result(name: str, r: dict) -> dict:
     return r
 
 
-class WyspaAgent:
+class BlackoutPilotAgent:
     def __init__(self, zeruj_pacjentow: bool = False) -> None:
         self.zeruj_pacjentow = zeruj_pacjentow  # tylko prawdziwy agent (main): nowy czat zaczyna od zera pacjentów
         self.conn: Any = None
@@ -370,7 +370,7 @@ class WyspaAgent:
 
     async def initialize(self, protocol_version: int, client_capabilities=None, client_info=None, **kw):
         return InitializeResponse(protocol_version=PROTOCOL_VERSION, agent_capabilities=AgentCapabilities(),
-                                  agent_info=Implementation(name="wyspa-energetyczna", title="Wyspa Energetyczna",
+                                  agent_info=Implementation(name="blackout-pilot", title="Blackout Pilot",
                                                             version="0.1.0"))
 
     async def new_session(self, cwd: str, **kw):
@@ -532,7 +532,7 @@ class WyspaAgent:
 
 
 async def main() -> None:
-    await acp.run_agent(WyspaAgent(zeruj_pacjentow=True))
+    await acp.run_agent(BlackoutPilotAgent(zeruj_pacjentow=True))
 
 
 if __name__ == "__main__":
