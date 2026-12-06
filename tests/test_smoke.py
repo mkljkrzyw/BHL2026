@@ -5,6 +5,7 @@ Uruchom:  .venv/bin/python tests/test_smoke.py          (macOS/Linux)
 """
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -19,9 +20,9 @@ import tools  # noqa: E402
 
 
 class FakeConn:
-    """Udaje IDE: zbiera aktualizacje sesji i zatwierdza prośby o zgodę."""
-    def __init__(self):
-        self.updates, self.permissions = [], []
+    """Udaje IDE: zbiera aktualizacje sesji i w prośbie o zgodę klika przycisk `pick` (domyślnie pierwszy)."""
+    def __init__(self, pick=None):
+        self.updates, self.permissions, self.pick = [], [], pick
 
     async def session_update(self, session_id, update, **kw):
         self.updates.append(update)
@@ -29,7 +30,9 @@ class FakeConn:
     async def request_permission(self, session_id, tool_call, options, **kw):
         from acp.schema import AllowedOutcome, RequestPermissionResponse
         self.permissions.append(tool_call)
-        return RequestPermissionResponse(outcome=AllowedOutcome(outcome="selected", option_id="approve"))
+        ids = [o.option_id for o in options]
+        return RequestPermissionResponse(outcome=AllowedOutcome(
+            outcome="selected", option_id=self.pick if self.pick in ids else ids[0]))
 
 
 SCRIPT = [  # odpowiedzi „modelu” po kolei
@@ -71,6 +74,36 @@ def test_agent_flow():
         shutil.move(backup, tools.CONFIG)
 
 
+def test_doctor_consent():
+    """Obwód z decyzja_lekarza: pierwszy (domyślny) przycisk go nie odcina, przycisk lekarza odcina i zapisuje zgodę."""
+    backup = tools.CONFIG.with_name("grid_config.yaml.testbak")
+    shutil.copy2(tools.CONFIG, backup)
+    try:
+        for pick, kuchnia in ((None, "ON"), ("approve_doctor", "OFF")):
+            shutil.copy2(backup, tools.CONFIG)
+            script = [{"content": "", "tool_calls": [{"name": "commit_switching", "arguments": {
+                          "circuit_ids": ["P0-PRALNIA", "P0-KUCHNIA"], "state": "OFF"}}]},
+                      {"content": "ok", "tool_calls": []}]
+
+            async def llm(messages, script=script):
+                return script.pop(0)
+            agent.llm_chat = llm
+            a, conn = agent.WyspaAgent(), FakeConn(pick)
+            a.on_connect(conn)
+
+            async def go():
+                sid = (await a.new_session(cwd=str(BASE))).session_id
+                await a.prompt(sid, [agent.text("Nie ma czasu, odetnij pralnię i kuchnię i zapisz.")])
+            asyncio.run(go())
+            cfg = tools.CONFIG.read_text(encoding="utf-8")
+            assert re.search(r"id: P0-PRALNIA,.*stan: OFF", cfg)
+            assert re.search(rf"id: P0-KUCHNIA,.*stan: {kuchnia}", cfg), f"przycisk {pick or 'pierwszy'}: KUCHNIA ma być {kuchnia}"
+        assert "zgoda lekarza: P0-KUCHNIA" in tools.BLACKBOX.read_text(encoding="utf-8")
+        print("OK zgoda lekarza: domyślny przycisk nie odcina kuchni, przycisk lekarza odcina i zapisuje zgodę")
+    finally:
+        shutil.move(backup, tools.CONFIG)
+
+
 def test_stdio_handshake():
     p = subprocess.Popen([sys.executable, str(BASE / "agent.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
@@ -89,4 +122,5 @@ if __name__ == "__main__":
     simulator.event("wypadek")
     print("czas do końca paliwa:", tools.get_status()["czas_do_konca_paliwa_h"], "h")
     test_agent_flow()
+    test_doctor_consent()
     test_stdio_handshake()

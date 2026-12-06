@@ -170,16 +170,32 @@ class WyspaAgent:
     async def commit_switching(self, sid: str, call_id: str, circuit_ids: list[str], state: str,
                                reason: str = "") -> dict:
         path, old, new = tools.build_state_change(circuit_ids, state)
+        # Zgodę lekarza [§2.2] daje człowiek kliknięciem w IDE, nie model: pierwszy przycisk jest najbezpieczniejszy.
+        doctor = [c["id"] for c in tools.all_circuits(tools.load_config())
+                  if c["id"] in circuit_ids and c.get("decyzja_lekarza")] if state == "OFF" else []
+        reject = PermissionOption(option_id="reject", name="Odrzuć", kind="reject_once")
+        options = ([PermissionOption(option_id="approve_safe", name="Zatwierdź bez obwodów lekarskich", kind="allow_once"),
+                    PermissionOption(option_id="approve_doctor", kind="allow_once",
+                                     name=f"Lekarz zgodził się na {', '.join(doctor)}: zatwierdź wszystko"), reject]
+                   if doctor else [PermissionOption(option_id="approve", name="Zatwierdź", kind="allow_once"), reject])
         resp = await self.conn.request_permission(
             session_id=sid,
             tool_call=ToolCallUpdate(
                 tool_call_id=call_id, title=f"Zapis stanu rozdzielni: {', '.join(circuit_ids)} → {state}",
                 kind="edit", status="pending", locations=[ToolCallLocation(path=path)],
                 content=[FileEditToolCallContent(type="diff", path=path, old_text=old, new_text=new)]),
-            options=[PermissionOption(option_id="approve", name="Zatwierdź", kind="allow_once"),
-                     PermissionOption(option_id="reject", name="Odrzuć", kind="reject_once")])
-        if isinstance(resp.outcome, AllowedOutcome) and resp.outcome.option_id == "approve":
+            options=options)
+        choice = resp.outcome.option_id if isinstance(resp.outcome, AllowedOutcome) else "reject"
+        if choice in ("approve", "approve_doctor"):
+            if doctor:
+                reason = f"zgoda lekarza: {', '.join(doctor)}; {reason}"
             return tools.apply_state_change(new, reason, circuit_ids, state)
+        if choice == "approve_safe":
+            rest = [c for c in circuit_ids if c not in doctor]
+            if not rest:
+                return {"zapisano": False, "powod": f"{', '.join(doctor)} czeka na zgodę lekarza dyżurnego [§2.2]"}
+            return {**tools.apply_state_change(tools.build_state_change(rest, state)[2], reason, rest, state),
+                    "czeka_na_zgode_lekarza": doctor}
         tools.log_blackbox("odrzucono_zmiane", {"obwody": circuit_ids, "stan": state})
         return {"zapisano": False, "powod": "operator odrzucił zmianę"}
 
