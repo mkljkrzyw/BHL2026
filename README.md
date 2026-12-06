@@ -137,11 +137,14 @@ Szpital jest fikcyjny, ale każda liczba jednostkowa pochodzi z publicznego źr�
 - **Minimalne obciążenie agregatu 30%:** Caterpillar, [„The Impact of Generator Set Underloading”](https://www.cat.com/en_US/by-industry/electric-power/Articles/White-papers/the-impact-of-generator-set-underloading.html).
 - **Rozrzut spalania w Monte Carlo (+5%):** tolerancja zużycia paliwa podana w karcie Cummins C500D5P, [PSBU/013/KTAA19 Rev. 4](https://www.cummins.com/sites/default/files/2022-01/PSBU-013-K19_500kVA_Rev-4_Updated.pdf). Losowanie zostaje, bo czasu dostawy i rzeczywistego spalania nie znamy dokładnie. Ziarno jest stałe (`seed=42`), więc wynik jest powtarzalny.
 - **Przyrost mocy na pacjenta (`obciazenie_na_pacjenta_kw`):**
-  - OIOM 0,24 kW: pomiar stanowiska OIOM (respirator, monitor, pompy, nawilżacz) 236 W, Drinhaus i in., [Intensive Care Med 2023;49:437–439](https://doi.org/10.1007/s00134-023-07013-y).
-  - SOR 0,16 kW: to samo badanie, stanowisko bez nawilżacza 161 W. To przybliżenie, bo nie znaleźliśmy pomiaru dla stanowiska SOR.
+  - Stanowisko przy łóżku: OIOM 236 W (respirator, monitor, pompy, nawilżacz), stanowisko bez nawilżacza 161 W jako przybliżenie stanowiska SOR (nie znaleźliśmy pomiaru dla SOR). Drinhaus i in., [Intensive Care Med 2023;49:437–439](https://doi.org/10.1007/s00134-023-07013-y).
+  - Badania diagnostyczne, energia na badanie: TK 1,2 kWh (średnia z roku, z przygotowaniem pacjenta), Heye i in., [Radiology 2020;295:593–605](https://doi.org/10.1148/radiol.2020192084); USG 9 Wh/min × 19,9 min = 0,18 kWh i RTG klatki 10 Wh, McAlister i in., [Lancet Reg Health West Pac 2022;24:100459](https://doi.org/10.1016/j.lanwpc.2022.100459), tab. 1. Liczba badań na pacjenta i czas, w którym są robione, to założenia zespołu (do potwierdzenia z lekarzem).
+  - OIOM 0,27 kW: 0,24 kW stanowiska + 1 RTG i pół TK na dobę (0,61 kWh / 24 h = 0,03 kW).
+  - SOR 0,51 kW: 0,16 kW stanowiska + TK, USG i RTG w pierwszych 4 h (1,39 kWh / 4 h = 0,35 kW).
   - Sala operacyjna 13,3 kW: wentylacja sali przy pełnej mocy z ogrzewaniem elektrycznym 108 MWh/rok = 12,3 kW, [NHS England, Estates Technical Bulletin 2026/1](https://www.england.nhs.uk/wp-content/uploads/2026/07/PRN02301-netb-2026-1-energy-savings-in-theatres-v1.1.pdf), tab. 1. Do tego urządzenia sali ok. 1,0 kW: szczyt 1,76 W/ft² z [NREL/TP-5500-61064](https://www.nrel.gov/docs/fy14osti/61064.pdf) × 55 m².
 - **Moce obwodów (`pietra`):** liczba urządzeń (założenie) × moc z karty producenta albo powierzchnia (założenie) × wskaźnik W/m² z ComStock:
   - OIOM: 8 stanowisk × 1,77 kW (42,4 kWh na pacjento-dzień z całym budynkiem, Bardoult i in., [Ann Intensive Care 2025](https://doi.org/10.1186/s13613-025-01445-z));
+  - tomograf SOR: 88 kWh na dobę (TK pracujący 24 h, razem z czekaniem na pacjenta) / 24 h = 3,7 kW, Heye i in., [Radiology 2020](https://doi.org/10.1148/radiol.2020192084);
   - kuchnia: 2 × RATIONAL iCombi Pro 10-1/1 E, 18,9 kW ([karta danych](https://toolbox.rational-online.com/direct-download/1556415/160967/DS_Karta%20danych_iCombiPro_10-11_EG_Standard_pl-PL.pdf));
   - pralnia: 2 × Electrolux Professional WH6-20, 18,5 kW ([karta](https://tools.electroluxprofessional.com/Mirror/Doc/ELS/PDS/PDS_WH6-20_438908684_EN.pdf));
   - windy: 4 × KONE TranSys 2000 kg, silnik 6 kW ([broszura](https://www.kone.com.au/Images/KONE%20TranSys%2019.1_tcm46-18460.pdf));

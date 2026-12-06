@@ -215,17 +215,18 @@ Oczekiwane liczby dla `reset` + `wypadek` (zmiana danych je zmieni):
 
 | Stan | Czas do końca paliwa | Szansa dotrwania (dostawa 12–16 h) |
 |---|---|---|
-| Po wypadku (437,1 kW średnio, 365,6 kW o 22:00) | ok. 11,9 h | ok. 0% |
-| Po odcięciu priorytetu 3 bez lekarza (7 obwodów, 292,4 kW) | ok. 14,9 h | ok. 64% |
-| Plus zgoda lekarza (zabiegi planowe, 252,5 kW) | ok. 16,2 h | ok. 94% |
+| Po wypadku (445,8 kW średnio, 373,7 kW o 22:00) | ok. 11,8 h | ok. 0% |
+| Po odcięciu priorytetu 3 bez lekarza (7 obwodów, 301,1 kW) | ok. 14,6 h | ok. 58% |
+| Plus zgoda lekarza na zabiegi planowe (261,2 kW) | ok. 15,9 h | ok. 87% |
+| Plan `propose_shedding`: plus zgoda lekarza na dializę (242,8 kW) | ok. 16,6 h | ok. 99% |
 
 Oczekiwane liczby dla `reset` + `wypadek` + `awaria_B` (jeden agregat 400 kW, godzina 22:00):
 
 | Stan | Czas | Szansa dotrwania |
 |---|---|---|
-| Po awarii B (agregat A teraz 91%) | 9 h, potem przeciążenie o 7:00 | 0% |
-| Po odcięciu priorytetu 3 (7 obwodów, 292,4 kW, agregat A 73%) | 12 h, potem przeciążenie o 10:00 | ok. 0% |
-| Plan `propose_shedding` (+ planowe za zgodą lekarza, 252,5 kW, agregat A 63%) | ok. 18,7 h (paliwo) | ok. 100% |
+| Po awarii B (agregat A teraz 93%) | 9 h, potem przeciążenie o 7:00 | 0% |
+| Po odcięciu priorytetu 3 (7 obwodów, 301,1 kW, agregat A 75%) | 12 h, potem przeciążenie o 10:00 | ok. 0% |
+| Plan `propose_shedding` (+ planowe za zgodą lekarza, 261,2 kW, agregat A 65%) | ok. 18,1 h (paliwo) | ok. 100% |
 
 ## 8. Czego nie zostało sprawdzone
 

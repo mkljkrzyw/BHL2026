@@ -62,7 +62,7 @@ CSS = f"""<style>
               white-space: nowrap; position: relative; border: 1px solid; }}
 .wx-klocek b {{ display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }}
 .wx-klocek span {{ display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }}
-.wx-numer {{ position: absolute; top: 4px; right: 4px; width: 19px; height: 19px; border-radius: 50%;
+.wx-klocek .wx-numer {{ position: absolute; top: 4px; right: 4px; width: 19px; height: 19px; border-radius: 50%;
              background: {CZERWONY}; color: #fff; font-size: 12px; font-weight: 600;
              display: flex; align-items: center; justify-content: center; }}
 .wx-krok {{ display: inline-flex; align-items: center; gap: 7px; border-radius: 20px; padding: 3px 12px 3px 3px;

@@ -375,12 +375,14 @@ def test_impossible():
 
 
 def test_power_budget():
-    """Budżet mocy po wypadku: z agregatem B mieści się wszystko, bez B tylko poziom „tylko życie”, a pasek sumuje się do szczytu."""
+    """Budżet mocy po wypadku: z agregatem B priorytety 1 i 2 mieszczą się w limicie 80%, a wszystko tylko w 100% mocy;
+    bez B w limicie jest tylko poziom „tylko życie”. Pasek sumuje się do szczytu."""
     simulator.reset()
     simulator.event("wypadek")
     try:
         b = tools.power_budget()
-        assert all(p["miesci_w_limicie"] for p in b["poziomy"]), b["poziomy"]
+        lim = [p["miesci_w_limicie"] for p in b["poziomy"]]
+        assert lim == [True, True, False] and all(p["miesci_w_mocy"] for p in b["poziomy"]), b["poziomy"]
         limit_z_B = b["limit_bezpieczny_kw"]
         assert abs(sum(b["warstwy_kw"].values()) - b["poziomy"][2]["kw_szczyt"]) < 0.5, b
         simulator.event("awaria_B")
@@ -389,7 +391,7 @@ def test_power_budget():
         assert lim == [True, False, False] and not b["poziomy"][2]["miesci_w_mocy"], b["poziomy"]
         assert b["poziomy"][1]["miesci_w_mocy"] and b["zmiescimy_sale"] > 0, b
         assert abs(sum(b["warstwy_kw"].values()) - b["poziomy"][2]["kw_szczyt"]) < 0.5, b
-        print(f"OK budżet mocy: z B wszystko w limicie {limit_z_B:.0f} kW; bez B tylko życie "
+        print(f"OK budżet mocy: z B priorytety 1–2 w limicie {limit_z_B:.0f} kW, wszystko w mocy; bez B tylko życie "
               f"({b['poziomy'][0]['kw_szczyt']} kW), zapas {b['zapas_po_poziomie_1_kw']} kW")
     finally:
         tools.write_scenario(agregat_B_sprawny=1, godzina_doby=22)
@@ -426,7 +428,8 @@ def test_wnioski_po_planie():
     wejscie = json.dumps(msgs[0], ensure_ascii=False)
     for ids in ([], [c["id"] for c in p["odciac_bez_zgody_lekarza"]]):
         assert str(tools.calc_balance(ids)["czas_do_konca_paliwa_h"]) in wejscie
-    assert "P2-PLANOWE" in wejscie and "39.9" in wejscie and "16.2" in wejscie, "model dostaje wyniki narzędzi"
+    po_planie = str(p["bilans_po_planie"]["czas_do_konca_paliwa_h"])
+    assert "P2-PLANOWE" in wejscie and "39.9" in wejscie and po_planie in wejscie, "model dostaje wyniki narzędzi"
     print("OK wnioski: osobna wiadomość po planie, model dostaje wyniki narzędzi")
 
 

@@ -55,9 +55,16 @@ obciazenie_na_pacjenta_kw:
   # pomiar stanowiska OIOM (respirator, monitor, pompy) w pracy z nawilżaczem: 236 W. https://doi.org/10.1007/s00134-023-07013-y
   # Górna granica z całym budynkiem (HVAC, pralnia, sterylizacja): 42,4 kWh/pacjento-dzień = 1,77 kW
   # (Bardoult i in., Ann Intensive Care 2025, https://doi.org/10.1186/s13613-025-01445-z).
-  OIOM: 0.24
-  # To samo badanie Drinhaus 2023, stanowisko w pracy bez nawilżacza: 161 W (monitor, pompy; przybliżenie stanowiska SOR).
-  SOR: 0.16
+  # Do stanowiska doliczamy badania diagnostyczne. Energia na badanie:
+  #   TK 1,2 kWh (średnia z roku, z przygotowaniem pacjenta; Heye i in., Radiology 2020;295:593–605, https://doi.org/10.1148/radiol.2020192084)
+  #   USG 9 Wh/min × 19,9 min = 0,18 kWh, RTG klatki 10 Wh = 0,01 kWh
+  #   (McAlister i in., Lancet Reg Health West Pac 2022;24:100459, tab. 1, https://doi.org/10.1016/j.lanwpc.2022.100459)
+  # Liczba badań na pacjenta i czas, w którym je robimy, to ZAŁOŻENIA zespołu (do potwierdzenia z lekarzem).
+  # OIOM: 0,24 + (1 RTG × 0,01 + 0,5 TK × 1,2) kWh / 24 h = 0,24 + 0,03 = 0,27 kW
+  OIOM: 0.27
+  # SOR: stanowisko bez nawilżacza z Drinhaus 2023: 161 W (monitor, pompy; przybliżenie stanowiska SOR)
+  #   + (TK 1,2 + USG 0,18 + RTG 0,01) kWh w pierwszych 4 h = 0,16 + 0,35 = 0,51 kW
+  SOR: 0.51
   # Sala operacyjna: wentylacja konwencjonalna, pełna moc, ogrzewanie elektryczne: 108 MWh/rok = 12,3 kW
   # (NHS England, Estates Technical Bulletin 2026/1, tab. 1, https://www.england.nhs.uk/wp-content/uploads/2026/07/PRN02301-netb-2026-1-energy-savings-in-theatres-v1.1.pdf)
   # + urządzenia sali: szczyt 1,76 W/ft² (NREL/TP-5500-61064, 2014, https://www.nrel.gov/docs/fy14osti/61064.pdf) × 55 m² ≈ 1,0 kW.
@@ -69,6 +76,9 @@ pietra:
     obwody:
       # P0-SOR: SOR 1800 m² (założenie) × 24,8 W/m² (ComStock, szpital, razem)
       - {id: P0-SOR,     nazwa: "SOR — stanowiska",            oddzial: SOR,       kw: 44.7, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.1, stan: ON}
+      # P0-TK: tomograf SOR (pracuje 24 h): 88 kWh/dobę / 24 h = 3,7 kW średnio, z czekaniem na pacjenta (Heye i in., Radiology 2020,
+      # https://doi.org/10.1148/radiol.2020192084). Szczyt skanera bywa krótko ponad 100 kW (tamże); model liczy średnie.
+      - {id: P0-TK,      nazwa: "Tomograf SOR (TK)",           oddzial: SOR,       kw: 3.7,  priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.6, stan: ON}
       # P0-POMPY: pompy dla 25 000 m² (założenie) × 1,00 W/m² (ComStock, pompy)
       - {id: P0-POMPY,   nazwa: "Pompy wody i hydrofornia",    oddzial: technika,  kw: 25.0, priorytet: 1, waga: 10, decyzja_lekarza: false, wylacznik: Q0.2, stan: ON}
       # P0-KUCHNIA: 2 × piec konwekcyjno-parowy RATIONAL iCombi Pro 10-1/1 E, 18,9 kW (karta danych producenta, PL): https://toolbox.rational-online.com/direct-download/1556415/160967/DS_Karta%20danych_iCombiPro_10-11_EG_Standard_pl-PL.pdf
